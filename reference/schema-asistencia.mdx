@@ -1,0 +1,252 @@
+---
+title: "Attendance Schema"
+description: "Full field reference for ClaseTeorica, ClasePractica, and AsistenciaGeneral — the scheduling and attendance layer."
+---
+
+These tables form Levels 4 and 5 of the schema hierarchy. `ClaseTeorica` and `ClasePractica` are concrete class sessions. `AsistenciaGeneral` records one attendance row per student per class session.
+
+## ClaseTeorica
+
+A concrete theory class session that takes place in an `Aula` on a specific date. It may optionally reference the `HorarioPlantilla` it was generated from.
+
+```typescript
+export const claseTeorica = sqliteTable(
+  "ClaseTeorica",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    horarioPlantillaId: integer(),
+    aulaId: integer().notNull(),
+    cursoId: integer().notNull(),
+    fechaExacta: text().notNull(),
+    horaInicio: text().notNull(), // e.g. "14:00"
+    horaFin: text().notNull(),    // e.g. "15:00"
+    estadoClase: text("EstadoClase", {
+      enum: ["PROGRAMADA", "DICTADA", "CANCELADA"],
+    }).notNull().default("PROGRAMADA"),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+      .notNull()
+      .default("activo"),
+  },
+  (table) => [
+    foreignKey({ columns: [table.cursoId], foreignColumns: [curso.id] })
+      .onUpdate("cascade").onDelete("restrict"),
+    foreignKey({
+      columns: [table.horarioPlantillaId],
+      foreignColumns: [horarioPlantilla.id],
+    }).onUpdate("cascade").onDelete("restrict"),
+    foreignKey({ columns: [table.aulaId], foreignColumns: [aula.id] })
+      .onUpdate("cascade").onDelete("restrict"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `horarioPlantillaId` | `integer` | Yes | — | FK → `HorarioPlantilla.id` (nullable — class may be ad-hoc) |
+| `aulaId` | `integer` | No | — | FK → `Aula.id` |
+| `cursoId` | `integer` | No | — | FK → `Curso.id` |
+| `fechaExacta` | `text` | No | — | Exact session date (ISO-8601 string) |
+| `horaInicio` | `text` | No | — | Start time (e.g. `"14:00"`) |
+| `horaFin` | `text` | No | — | End time (e.g. `"15:00"`) |
+| `estadoClase` | `text` | No | `PROGRAMADA` | `PROGRAMADA` \| `DICTADA` \| `CANCELADA` |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+<AccordionGroup>
+  <Accordion title="FK: ClaseTeorica.horarioPlantillaId → HorarioPlantilla.id">
+    - **Nullable:** yes — the column is `integer()` without `.notNull()`, so a theory class can exist without a template (ad-hoc session).
+    - **On update:** `CASCADE`
+    - **On delete:** `RESTRICT`
+  </Accordion>
+  <Accordion title="FK: ClaseTeorica.aulaId → Aula.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `RESTRICT` — you cannot delete a classroom that has theory classes assigned to it.
+  </Accordion>
+  <Accordion title="FK: ClaseTeorica.cursoId → Curso.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `RESTRICT` — you cannot delete a course that has theory class sessions.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## ClasePractica
+
+A concrete practical driving session linked to a specific `Inscripcion`. Unlike `ClaseTeorica`, practical classes are per-student — they belong to an enrollment, not a course.
+
+```typescript
+export const clasePractica = sqliteTable(
+  "ClasePractica",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    inscripcionId: integer().notNull(),
+    instructorId: integer(),
+    vehiculoId: integer(),
+    fechaExacta: text().notNull(),
+    horaInicio: text().notNull(), // e.g. "14:00"
+    horaFin: text().notNull(),    // e.g. "15:00"
+    estadoClase: text("EstadoClase", {
+      enum: ["PROGRAMADA", "COMPLETADA", "CANCELADA"],
+    }).notNull().default("PROGRAMADA"),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+      .notNull()
+      .default("activo"),
+  },
+  (table) => [
+    foreignKey({ columns: [table.inscripcionId], foreignColumns: [inscripcion.id] })
+      .onUpdate("cascade").onDelete("cascade"),
+    foreignKey({ columns: [table.instructorId], foreignColumns: [instructor.id] })
+      .onUpdate("cascade").onDelete("restrict"),
+    foreignKey({ columns: [table.vehiculoId], foreignColumns: [vehiculo.id] })
+      .onUpdate("cascade").onDelete("restrict"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `inscripcionId` | `integer` | No | — | FK → `Inscripcion.id` |
+| `instructorId` | `integer` | Yes | — | FK → `Instructor.id` (nullable) |
+| `vehiculoId` | `integer` | Yes | — | FK → `Vehiculo.id` (nullable) |
+| `fechaExacta` | `text` | No | — | Exact session date (ISO-8601 string) |
+| `horaInicio` | `text` | No | — | Start time (e.g. `"14:00"`) |
+| `horaFin` | `text` | No | — | End time (e.g. `"15:00"`) |
+| `estadoClase` | `text` | No | `PROGRAMADA` | `PROGRAMADA` \| `COMPLETADA` \| `CANCELADA` |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+<Note>
+  The `estadoClase` enum differs between theory and practical classes. Theory uses `DICTADA` for a completed session; practical uses `COMPLETADA`.
+</Note>
+
+<AccordionGroup>
+  <Accordion title="FK: ClasePractica.inscripcionId → Inscripcion.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `CASCADE` — deleting an enrollment deletes all its practical class sessions.
+  </Accordion>
+  <Accordion title="FK: ClasePractica.instructorId → Instructor.id">
+    - **Nullable:** yes — the class can be created before an instructor is assigned.
+    - **On update:** `CASCADE`
+    - **On delete:** `RESTRICT` — you cannot delete an instructor who has practical classes assigned.
+  </Accordion>
+  <Accordion title="FK: ClasePractica.vehiculoId → Vehiculo.id">
+    - **Nullable:** yes — the class can be created before a vehicle is assigned.
+    - **On update:** `CASCADE`
+    - **On delete:** `RESTRICT` — you cannot delete a vehicle that has practical classes assigned.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## AsistenciaGeneral
+
+One attendance record per student per class session. It references either a `ClaseTeorica` or a `ClasePractica` — never both simultaneously.
+
+```typescript
+export const asistenciaGeneral = sqliteTable(
+  "AsistenciaGeneral",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    inscripcionId: integer().notNull(),
+    claseTeoricaId: integer(),    // null if attending a practical class
+    clasePracticaId: integer(),   // null if attending a theory class
+    estadoAsistencia: text("EstadoAsistencia", {
+      enum: ["PROGRAMADA", "PRESENTE", "FALTA", "REPROGRAMADA"],
+    }).notNull().default("PROGRAMADA"),
+    esReprogramado: integer({ mode: "boolean" }).notNull().default(false),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (table) => [
+    foreignKey({ columns: [table.inscripcionId], foreignColumns: [inscripcion.id] })
+      .onUpdate("cascade").onDelete("cascade"),
+    foreignKey({ columns: [table.claseTeoricaId], foreignColumns: [claseTeorica.id] })
+      .onUpdate("cascade").onDelete("cascade"),
+    foreignKey({ columns: [table.clasePracticaId], foreignColumns: [clasePractica.id] })
+      .onUpdate("cascade").onDelete("cascade"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `inscripcionId` | `integer` | No | — | FK → `Inscripcion.id` |
+| `claseTeoricaId` | `integer` | Yes | — | FK → `ClaseTeorica.id` — null when this is a practical attendance record |
+| `clasePracticaId` | `integer` | Yes | — | FK → `ClasePractica.id` — null when this is a theory attendance record |
+| `estadoAsistencia` | `text` | No | `PROGRAMADA` | `PROGRAMADA` \| `PRESENTE` \| `FALTA` \| `REPROGRAMADA` |
+| `esReprogramado` | `integer` (boolean) | No | `false` | `true` if this record was created as a result of a rescheduling |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+
+### Mutual exclusion pattern
+
+Exactly one of `claseTeoricaId` and `clasePracticaId` is set on any given row — the other is `null`. The schema enforces this at the application layer:
+
+| `claseTeoricaId` | `clasePracticaId` | Meaning |
+|---|---|---|
+| non-null | `null` | Attendance for a theory class |
+| `null` | non-null | Attendance for a practical class |
+
+<Warning>
+  The database schema does not enforce the mutual exclusion with a CHECK constraint. Application code must ensure that exactly one of the two FK columns is populated per row.
+</Warning>
+
+### `estadoAsistencia` enum
+
+| Value | Meaning |
+|---|---|
+| `PROGRAMADA` | The class is scheduled but the session has not yet occurred |
+| `PRESENTE` | The student attended the class |
+| `FALTA` | The student was absent |
+| `REPROGRAMADA` | The attendance slot was rescheduled — see `esReprogramado` |
+
+### `esReprogramado` flag
+
+`esReprogramado` is a boolean (`integer` with `mode: "boolean"`) that is `true` when an attendance record was created as the replacement after a previous record was marked `REPROGRAMADA`. Together, `estadoAsistencia = 'REPROGRAMADA'` on the original record and `esReprogramado = true` on the new record form a rescheduling pair.
+
+### No `estado` column
+
+`AsistenciaGeneral` intentionally does not have a soft-delete `estado` column. The comment in the source schema explains:
+
+> Al ser una tabla N:N puramente transaccional/operativa, NO lleva "estado" (soft delete). Si se cancela, su "estadoAsistencia" cambia a REPROGRAMADA u otro estado lógico.
+
+Lifecycle changes are expressed entirely through `estadoAsistencia`.
+
+<AccordionGroup>
+  <Accordion title="FK: AsistenciaGeneral.inscripcionId → Inscripcion.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `CASCADE` — deleting an enrollment deletes all its attendance records.
+  </Accordion>
+  <Accordion title="FK: AsistenciaGeneral.claseTeoricaId → ClaseTeorica.id">
+    - **Nullable:** yes
+    - **On update:** `CASCADE`
+    - **On delete:** `CASCADE` — deleting a theory class deletes all attendance records referencing it.
+  </Accordion>
+  <Accordion title="FK: AsistenciaGeneral.clasePracticaId → ClasePractica.id">
+    - **Nullable:** yes
+    - **On update:** `CASCADE`
+    - **On delete:** `CASCADE` — deleting a practical class deletes all attendance records referencing it.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Enrollments & Payments Schema" icon="file-invoice" href="/reference/schema-inscripciones">
+    Inscripcion, Pago, and HorarioPlantilla.
+  </Card>
+  <Card title="Schema Overview" icon="table" href="/reference/schema-overview">
+    Full table hierarchy and common patterns.
+  </Card>
+</CardGroup>

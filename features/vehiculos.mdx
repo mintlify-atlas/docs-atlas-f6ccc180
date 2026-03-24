@@ -1,0 +1,97 @@
+---
+title: "Vehicles"
+description: "Register and manage the fleet of vehicles used in practical driving sessions, including their operational status."
+---
+
+A **Vehiculo** record represents a vehicle in the driving school's fleet. Vehicles are assigned to individual practical class sessions (`ClasePractica`). The `estadoOperativo` field indicates whether a vehicle is currently available for assignment, under scheduled maintenance, or out of service due to a breakdown.
+
+## Schema reference
+
+<Tabs>
+  <Tab title="Schema">
+    | Field | Type | Description | Constraints |
+    | --- | --- | --- | --- |
+    | `id` | `integer` | Auto-incrementing primary key | PK, not null |
+    | `placa` | `text` | License plate number | Not null, unique |
+    | `marca` | `text` | Vehicle make/brand | Not null |
+    | `estadoOperativo` | `text` | Operational readiness of the vehicle | Enum, default `DISPONIBLE` |
+    | `estado` | `text` | Soft-delete/visibility flag | Enum, default `activo` |
+    | `createdAt` | `text` | Row creation timestamp | Not null, auto |
+    | `updatedAt` | `text` | Last update timestamp | Not null, auto |
+
+    ### `estadoOperativo` values
+
+    | Value | Meaning |
+    | --- | --- |
+    | `DISPONIBLE` | Vehicle is roadworthy and available for assignment to practical sessions |
+    | `MANTENIMIENTO` | Vehicle is undergoing scheduled maintenance and temporarily unavailable |
+    | `AVERIADO` | Vehicle has broken down and is out of service until repaired |
+
+    ### `estado` values
+
+    | Value | Meaning |
+    | --- | --- |
+    | `activo` | Vehicle record is active and visible in the fleet list |
+    | `inactivo` | Vehicle is soft-deleted and excluded from session assignment dropdowns |
+    | `pendiente` | Record is awaiting review |
+  </Tab>
+  <Tab title="UI workflow">
+    <Steps>
+      <Step title="Open the Vehiculos list">
+        Navigate to the **Vehiculos** section. The table displays each vehicle's brand, license plate, operational status, and record status.
+      </Step>
+      <Step title="Register a vehicle">
+        Click **Nuevo vehiculo**. In the modal, provide:
+        - **Marca** — the vehicle's make or brand, e.g. `Toyota`
+        - **Nro placa** — the unique license plate number
+
+        The vehicle is created with `estadoOperativo = DISPONIBLE` and `estado = activo`.
+      </Step>
+      <Step title="Edit a vehicle">
+        Click the pencil icon on an `activo` row to update the brand or plate number.
+      </Step>
+      <Step title="Update operational status">
+        The `estadoOperativo` field is updated through the edit form. Change it to `MANTENIMIENTO` when scheduling service, or to `AVERIADO` when a breakdown occurs. Set it back to `DISPONIBLE` once the vehicle is ready.
+      </Step>
+      <Step title="Deactivate / reactivate">
+        Click the trash icon (deactivate) or check-circle icon (reactivate) to toggle `estado` between `activo` and `inactivo`.
+      </Step>
+    </Steps>
+
+    <Info>
+      Only vehicles with `estadoOperativo = DISPONIBLE` should be assigned to new practical sessions. The application does not enforce this at the database level, so schedulers must check the operational status before assignment.
+    </Info>
+  </Tab>
+</Tabs>
+
+## Operational status and scheduling
+
+`estadoOperativo` and `estado` serve different purposes:
+
+| Scenario | Recommended action |
+| --- | --- |
+| Vehicle is in for routine service | Set `estadoOperativo = MANTENIMIENTO` |
+| Vehicle has broken down on the road | Set `estadoOperativo = AVERIADO` |
+| Vehicle is back in service | Set `estadoOperativo = DISPONIBLE` |
+| Vehicle is permanently retired from the fleet | Set `estado = inactivo` |
+
+<Warning>
+  Deactivating a vehicle (`estado = inactivo`) while it is still referenced by active `ClasePractica` sessions will be blocked by the foreign key constraint (`onDelete: restrict`). Reassign or cancel those sessions before deactivating.
+</Warning>
+
+## Key relationships
+
+| Related entity | Field | Relationship |
+| --- | --- | --- |
+| `ClasePractica` | `vehiculoId` | Optional assignment to a specific practical session. Restricted delete while active sessions reference this vehicle. |
+
+## Related modules
+
+<CardGroup cols={2}>
+  <Card title="Instructors" icon="user-tie" href="/features/instructores">
+    Practical sessions pair a vehicle with an instructor.
+  </Card>
+  <Card title="Enrollments" icon="user-plus" href="/features/inscripciones">
+    Practical sessions are generated from student enrollments.
+  </Card>
+</CardGroup>

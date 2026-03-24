@@ -1,0 +1,418 @@
+---
+title: "Personas & Users Schema"
+description: "Full field reference for the auth and RBAC tables: Persona, Usuario, Rol, Permiso, Recurso, Menu, and the three junction tables."
+---
+
+These tables form the cross-cutting auth/RBAC layer. Every human actor in the system — student, instructor, or administrator — starts as a `Persona` record.
+
+## Persona
+
+The base identity record. Both `Estudiante` and `Instructor` point back to a `Persona`.
+
+```typescript
+export const persona = sqliteTable(
+  "Persona",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    nombres: text().notNull(),
+    primerApellido: text().notNull(),
+    segundoApellido: text(),
+    nroDocumento: integer().notNull(),
+    nroCelular: integer().notNull(),
+    email: text().notNull(),
+    sexo: text("sexo", { enum: ["MASCULINO", "FEMENINO", "OTRO"] }).notNull(),
+    fechaNacimiento: text().notNull(),
+    direccion: text(),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    tipoDocumento: text("TipoDocumento", {
+      enum: ["CEDULA", "PASAPORTE", "EXTRANJERO"],
+    }).notNull(),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "pendiente"],
+    }).notNull().default("activo"),
+  },
+  (table) => [
+    uniqueIndex("Persona_email_key").on(table.email),
+    uniqueIndex("Persona_nroDocumento_key").on(table.nroDocumento),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `nombres` | `text` | No | — | First and middle names |
+| `primerApellido` | `text` | No | — | First surname |
+| `segundoApellido` | `text` | Yes | — | Second surname |
+| `nroDocumento` | `integer` | No | — | Document number (unique) |
+| `nroCelular` | `integer` | No | — | Mobile phone number |
+| `email` | `text` | No | — | Email address (unique) |
+| `sexo` | `text` | No | — | `MASCULINO` \| `FEMENINO` \| `OTRO` |
+| `fechaNacimiento` | `text` | No | — | Date of birth (ISO-8601 string) |
+| `direccion` | `text` | Yes | — | Street address |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `tipoDocumento` | `text` | No | — | `CEDULA` \| `PASAPORTE` \| `EXTRANJERO` |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+**Unique indexes:** `Persona_email_key` on `email`, `Persona_nroDocumento_key` on `nroDocumento`.
+
+---
+
+## Usuario
+
+Login credentials. One-to-one with `Persona` via a unique constraint on `personaId`.
+
+```typescript
+export const usuario = sqliteTable(
+  "Usuario",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    username: text().notNull(),
+    password: text().notNull(),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    personaId: integer().notNull(),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "pendiente"],
+    }).notNull().default("activo"),
+  },
+  (table) => [
+    uniqueIndex("Usuario_personaId_key").on(table.personaId),
+    uniqueIndex("Usuario_username_key").on(table.username),
+    foreignKey({
+      columns: [table.personaId],
+      foreignColumns: [persona.id],
+      name: "Usuario_personaId_fkey",
+    }).onUpdate("cascade").onDelete("restrict"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `username` | `text` | No | — | Login username (unique) |
+| `password` | `text` | No | — | Hashed password |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `personaId` | `integer` | No | — | FK → `Persona.id` (unique) |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+**Unique indexes:** `Usuario_username_key`, `Usuario_personaId_key`.
+
+<AccordionGroup>
+  <Accordion title="FK: Usuario → Persona">
+    - **Constraint name:** `Usuario_personaId_fkey`
+    - **On update:** `CASCADE` — if `Persona.id` changes, `Usuario.personaId` follows.
+    - **On delete:** `RESTRICT` — you cannot delete a `Persona` that still has a `Usuario`. Deactivate the `Usuario` first.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Rol
+
+A named role. Roles are linked to users via `UsuariosRoles`, to resources via `RolesRecursos`, and to menu items via `RolesMenus`.
+
+```typescript
+export const rol = sqliteTable(
+  "Rol",
+  {
+    id: integer().primaryKey({ autoIncrement: true }).notNull(),
+    nombre: text().notNull(),
+    descripcion: text(),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "pendiente"],
+    }).notNull().default("activo"),
+  },
+  (table) => [uniqueIndex("Rol_nombre_key").on(table.nombre)],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `nombre` | `text` | No | — | Role name (unique) |
+| `descripcion` | `text` | Yes | — | Optional description |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+<Note>
+  `Rol` has no `createdAt`/`updatedAt` columns — it is a catalog table treated as mostly static.
+</Note>
+
+**Unique index:** `Rol_nombre_key` on `nombre`.
+
+---
+
+## Permiso
+
+A named permission with an integer bitmask value. The `valor` field enables combining permissions with bitwise operations.
+
+```typescript
+export const permiso = sqliteTable(
+  "Permiso",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    nombre: text().notNull(),
+    valor: integer().notNull(),
+    descripcion: text(),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "pendiente"],
+    }).notNull().default("activo"),
+  },
+  (table) => [
+    uniqueIndex("Permiso_nombre_key").on(table.nombre),
+    uniqueIndex("Permiso_valor_key").on(table.valor),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `nombre` | `text` | No | — | Permission name (unique) |
+| `valor` | `integer` | No | — | Bitmask value (unique) |
+| `descripcion` | `text` | Yes | — | Optional description |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+**Unique indexes:** `Permiso_nombre_key`, `Permiso_valor_key`.
+
+---
+
+## Recurso
+
+A backend resource, identified by a unique route path. Resources are the targets that permissions are checked against.
+
+```typescript
+export const recurso = sqliteTable(
+  "Recurso",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    nombre: text().notNull(),
+    ruta: text().notNull(),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "pendiente"],
+    }).notNull().default("activo"),
+  },
+  (table) => [uniqueIndex("Recurso_ruta_key").on(table.ruta)],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `nombre` | `text` | No | — | Human-readable name |
+| `ruta` | `text` | No | — | Route path (unique) |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+**Unique index:** `Recurso_ruta_key` on `ruta`.
+
+---
+
+## Menu
+
+A navigation menu item. Menu items can be nested (self-referential via `padreId`) and optionally linked to a `Recurso`.
+
+```typescript
+export const menu = sqliteTable(
+  "Menu",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    nombre: text().notNull(),
+    ruta: text().notNull(),
+    icono: text(),
+    orden: integer().default(0).notNull(),
+    padreId: integer(),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "pendiente"],
+    }).notNull().default("activo"),
+    recursoId: integer(),
+  },
+  (table) => [
+    uniqueIndex("Menu_ruta_key").on(table.ruta),
+    foreignKey({
+      columns: [table.padreId],
+      foreignColumns: [table.id],
+      name: "Menu_padreId_fkey",
+    }).onUpdate("cascade").onDelete("cascade"),
+    foreignKey({
+      columns: [table.recursoId],
+      foreignColumns: [recurso.id],
+      name: "Menu_recursoId_fkey",
+    }).onUpdate("cascade").onDelete("set null"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `nombre` | `text` | No | — | Display name |
+| `ruta` | `text` | No | — | Route path (unique) |
+| `icono` | `text` | Yes | — | Icon identifier |
+| `orden` | `integer` | No | `0` | Display order within the parent |
+| `padreId` | `integer` | Yes | — | Self-referential FK → `Menu.id` |
+| `recursoId` | `integer` | Yes | — | FK → `Recurso.id` |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+**Unique index:** `Menu_ruta_key` on `ruta`.
+
+<AccordionGroup>
+  <Accordion title="FK: Menu.padreId → Menu.id (self-referential)">
+    - **Constraint name:** `Menu_padreId_fkey`
+    - **On update:** `CASCADE`
+    - **On delete:** `CASCADE` — deleting a parent menu item deletes all its children recursively.
+  </Accordion>
+  <Accordion title="FK: Menu.recursoId → Recurso.id">
+    - **Constraint name:** `Menu_recursoId_fkey`
+    - **On update:** `CASCADE`
+    - **On delete:** `SET NULL` — if the linked resource is deleted, `recursoId` becomes `null` and the menu item remains.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Junction tables
+
+### RolesRecursos
+
+Grants a role access to a resource. The `permisos` column stores a bitmask of allowed permissions.
+
+```typescript
+export const rolesRecursos = sqliteTable(
+  "RolesRecursos",
+  {
+    rolId: integer().notNull(),
+    recursoId: integer().notNull(),
+    permisos: integer().default(1).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.rolId, table.recursoId], name: "RolesRecursos_pkey" }),
+    foreignKey({
+      columns: [table.rolId],
+      foreignColumns: [rol.id],
+      name: "RolesRecursos_rolId_fkey",
+    }).onUpdate("cascade").onDelete("cascade"),
+    foreignKey({
+      columns: [table.recursoId],
+      foreignColumns: [recurso.id],
+      name: "RolesRecursos_recursoId_fkey",
+    }).onUpdate("cascade").onDelete("cascade"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `rolId` | `integer` | No | — | PK part 1 — FK → `Rol.id` |
+| `recursoId` | `integer` | No | — | PK part 2 — FK → `Recurso.id` |
+| `permisos` | `integer` | No | `1` | Bitmask of granted permissions |
+
+**Primary key:** composite `(rolId, recursoId)`. Both FKs use `onDelete: CASCADE`.
+
+### RolesMenus
+
+Controls which menu items are visible for a given role.
+
+```typescript
+export const rolesMenus = sqliteTable(
+  "RolesMenus",
+  {
+    rolId: integer().notNull(),
+    menuId: integer().notNull(),
+    permisos: integer().default(1).notNull(),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "pendiente"],
+    }).notNull().default("activo"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.rolId, table.menuId], name: "RolesMenus_pkey" }),
+    foreignKey({
+      columns: [table.rolId],
+      foreignColumns: [rol.id],
+      name: "RolesMenus_rolId_fkey",
+    }).onUpdate("cascade").onDelete("cascade"),
+    foreignKey({
+      columns: [table.menuId],
+      foreignColumns: [menu.id],
+      name: "RolesMenus_menuId_fkey",
+    }).onUpdate("cascade").onDelete("cascade"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `rolId` | `integer` | No | — | PK part 1 — FK → `Rol.id` |
+| `menuId` | `integer` | No | — | PK part 2 — FK → `Menu.id` |
+| `permisos` | `integer` | No | `1` | Bitmask of granted permissions |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+**Primary key:** composite `(rolId, menuId)`. Both FKs use `onDelete: CASCADE`.
+
+<Note>
+  `RolesMenus` carries an `estado` column, unlike `RolesRecursos`. This lets you temporarily deactivate a menu assignment without deleting the row.
+</Note>
+
+### UsuariosRoles
+
+Assigns one or more roles to a user.
+
+```typescript
+export const usuariosRoles = sqliteTable(
+  "UsuariosRoles",
+  {
+    usuarioId: integer().notNull(),
+    rolId: integer().notNull(),
+    asignadoEl: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "pendiente"],
+    }).notNull().default("activo"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.usuarioId, table.rolId], name: "UsuariosRoles_pkey" }),
+    foreignKey({
+      columns: [table.usuarioId],
+      foreignColumns: [usuario.id],
+      name: "UsuariosRoles_usuarioId_fkey",
+    }).onUpdate("cascade").onDelete("cascade"),
+    foreignKey({
+      columns: [table.rolId],
+      foreignColumns: [rol.id],
+      name: "UsuariosRoles_rolId_fkey",
+    }).onUpdate("cascade").onDelete("cascade"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `usuarioId` | `integer` | No | — | PK part 1 — FK → `Usuario.id` |
+| `rolId` | `integer` | No | — | PK part 2 — FK → `Rol.id` |
+| `asignadoEl` | `text` | No | `CURRENT_TIMESTAMP` | Timestamp when the role was assigned |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+**Primary key:** composite `(usuarioId, rolId)`. Both FKs use `onDelete: CASCADE`.
+
+---
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Schema Overview" icon="table" href="/reference/schema-overview">
+    Full table hierarchy and common patterns.
+  </Card>
+  <Card title="Courses & Branches Schema" icon="graduation-cap" href="/reference/schema-cursos">
+    Gestion, Sucursal, Curso, Instructor, Vehiculo, Aula, and Estudiante.
+  </Card>
+</CardGroup>

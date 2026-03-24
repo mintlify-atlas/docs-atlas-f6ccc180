@@ -1,0 +1,230 @@
+---
+title: "Enrollments & Payments Schema"
+description: "Full field reference for Inscripcion, Pago, and HorarioPlantilla — the contract, finance, and scheduling layer."
+---
+
+These tables form Level 3 (contract and finance) and part of Level 4 (scheduling templates) of the schema hierarchy. An `Inscripcion` is the central record that ties a student to a course, a schedule template, and a set of payments.
+
+## HorarioPlantilla
+
+`HorarioPlantilla` is a reusable schedule slot definition. It belongs to a `Curso` and optionally pre-assigns an `Instructor` and an `Aula`. When a student enrolls, they select one `HorarioPlantilla` — that choice is stored on `Inscripcion.horarioPlantillaId`.
+
+```typescript
+export const horarioPlantilla = sqliteTable(
+  "HorarioPlantilla",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    nombre: text().notNull(),
+    diaSemana: text("diaSemana", {
+      enum: ["LUNES", "MARTES", "MIERCOLES", "JUEVES", "VIERNES", "SABADO", "DOMINGO"],
+    }).notNull(),
+    horaInicio: text().notNull(),
+    horaFin: text().notNull(),
+    tipo: text("TipoClase", { enum: ["TEORICO", "PRACTICO"] }).notNull(),
+    instructorId: integer(),
+    aulaId: integer(),
+    cursoId: integer().notNull(),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+      .notNull()
+      .default("activo"),
+  },
+  (table) => [
+    foreignKey({ columns: [table.instructorId], foreignColumns: [instructor.id] })
+      .onUpdate("cascade").onDelete("set null"),
+    foreignKey({ columns: [table.aulaId], foreignColumns: [aula.id] })
+      .onUpdate("cascade").onDelete("set null"),
+    foreignKey({ columns: [table.cursoId], foreignColumns: [curso.id] })
+      .onUpdate("cascade").onDelete("cascade"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `nombre` | `text` | No | — | Template name |
+| `diaSemana` | `text` | No | — | `LUNES` \| `MARTES` \| `MIERCOLES` \| `JUEVES` \| `VIERNES` \| `SABADO` \| `DOMINGO` |
+| `horaInicio` | `text` | No | — | Start time (e.g. `"14:00"`) |
+| `horaFin` | `text` | No | — | End time (e.g. `"15:00"`) |
+| `tipo` | `text` | No | — | `TEORICO` \| `PRACTICO` |
+| `instructorId` | `integer` | Yes | — | FK → `Instructor.id` (optional pre-assignment) |
+| `aulaId` | `integer` | Yes | — | FK → `Aula.id` (optional pre-assignment) |
+| `cursoId` | `integer` | No | — | FK → `Curso.id` |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+<AccordionGroup>
+  <Accordion title="FK: HorarioPlantilla.instructorId → Instructor.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `SET NULL` — if the instructor is deleted, `instructorId` becomes `null`. The template remains; a new instructor can be assigned later.
+  </Accordion>
+  <Accordion title="FK: HorarioPlantilla.aulaId → Aula.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `SET NULL` — if the classroom is deleted, `aulaId` becomes `null`.
+  </Accordion>
+  <Accordion title="FK: HorarioPlantilla.cursoId → Curso.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `CASCADE` — deleting a course deletes all its schedule templates.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Inscripcion
+
+The central enrollment record. It links a student to a course within a management period, records the negotiated price and selected schedule template, and tracks both the business outcome (`estadoInscripcion`) and the operational lifecycle (`estado`).
+
+```typescript
+export const inscripcion = sqliteTable(
+  "Inscripcion",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    estudianteId: integer().notNull(),
+    cursoId: integer().notNull(),
+    gestionId: integer().notNull(),
+    precioPactado: real().notNull(),
+    fechaInicio: text().notNull().default("2026-01-01"),
+    fechaFin: text().notNull().default("2026-12-31"),
+    horarioPlantillaId: integer("horarioPlantillaId").notNull(),
+    fechaInscripcion: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    estadoInscripcion: text("EstadoInscripcion", {
+      enum: ["pendiente", "reprobado", "aprobado"],
+    }).notNull().default("pendiente"),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "pendiente", "finalizada", "abandonada"],
+    }).notNull().default("activo"),
+  },
+  (table) => [
+    foreignKey({ columns: [table.estudianteId], foreignColumns: [estudiante.id] })
+      .onUpdate("cascade").onDelete("restrict"),
+    foreignKey({ columns: [table.cursoId], foreignColumns: [curso.id] })
+      .onUpdate("cascade").onDelete("restrict"),
+    foreignKey({ columns: [table.gestionId], foreignColumns: [gestion.id] })
+      .onUpdate("cascade").onDelete("restrict"),
+    foreignKey({
+      columns: [table.horarioPlantillaId],
+      foreignColumns: [horarioPlantilla.id],
+    }).onUpdate("cascade").onDelete("restrict"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `estudianteId` | `integer` | No | — | FK → `Estudiante.id` |
+| `cursoId` | `integer` | No | — | FK → `Curso.id` |
+| `gestionId` | `integer` | No | — | FK → `Gestion.id` |
+| `precioPactado` | `real` | No | — | Negotiated enrollment price |
+| `fechaInicio` | `text` | No | `2026-01-01` | Enrollment start date |
+| `fechaFin` | `text` | No | `2026-12-31` | Enrollment end date |
+| `horarioPlantillaId` | `integer` | No | — | FK → `HorarioPlantilla.id` |
+| `fechaInscripcion` | `text` | No | `CURRENT_TIMESTAMP` | Date the enrollment was created |
+| `estadoInscripcion` | `text` | No | `pendiente` | `pendiente` \| `reprobado` \| `aprobado` |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` \| `finalizada` \| `abandonada` |
+
+### `estadoInscripcion` vs `estado`
+
+These two columns serve different purposes and must not be confused:
+
+| Field | Purpose | Values |
+|---|---|---|
+| `estadoInscripcion` | Academic outcome — did the student pass? | `pendiente`, `reprobado`, `aprobado` |
+| `estado` | Operational lifecycle — is the enrollment active? | `activo`, `inactivo`, `pendiente`, `finalizada`, `abandonada` |
+
+<Info>
+  A student can have `estadoInscripcion = 'aprobado'` while `estado = 'finalizada'`. The outcome field records the result; the lifecycle field records whether the enrollment is still in progress.
+</Info>
+
+<AccordionGroup>
+  <Accordion title="FK: Inscripcion.estudianteId → Estudiante.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `RESTRICT` — you cannot delete a student who has enrollments.
+  </Accordion>
+  <Accordion title="FK: Inscripcion.cursoId → Curso.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `RESTRICT` — you cannot delete a course that has enrollments.
+  </Accordion>
+  <Accordion title="FK: Inscripcion.gestionId → Gestion.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `RESTRICT` — you cannot delete a management period that has enrollments.
+  </Accordion>
+  <Accordion title="FK: Inscripcion.horarioPlantillaId → HorarioPlantilla.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `RESTRICT` — you cannot delete a schedule template that is referenced by enrollments.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Pago
+
+A payment transaction against an enrollment. Multiple payments can exist for a single `Inscripcion`.
+
+```typescript
+export const pago = sqliteTable(
+  "Pago",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    inscripcionId: integer().notNull(),
+    montoPagado: real().notNull(),
+    fechaPago: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    metodoPago: text("MetodoPago", {
+      enum: ["EFECTIVO", "TARJETA", "TRANSFERENCIA"],
+    }).notNull(),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+      .notNull()
+      .default("activo"),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.inscripcionId],
+      foreignColumns: [inscripcion.id],
+    }).onUpdate("cascade").onDelete("cascade"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `inscripcionId` | `integer` | No | — | FK → `Inscripcion.id` |
+| `montoPagado` | `real` | No | — | Amount paid |
+| `fechaPago` | `text` | No | `CURRENT_TIMESTAMP` | Payment date |
+| `metodoPago` | `text` | No | — | `EFECTIVO` \| `TARJETA` \| `TRANSFERENCIA` |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+<AccordionGroup>
+  <Accordion title="FK: Pago.inscripcionId → Inscripcion.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `CASCADE` — deleting an enrollment also deletes all its payment records. This is the only FK in Levels 3–5 that uses cascade delete rather than restrict.
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+  `Pago` uses `onDelete: CASCADE` from `Inscripcion`. Deleting an `Inscripcion` row will permanently remove all associated `Pago` rows. Use `estado = 'inactivo'` on the enrollment instead of hard-deleting it.
+</Warning>
+
+---
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Courses & Branches Schema" icon="graduation-cap" href="/reference/schema-cursos">
+    Gestion, Sucursal, Curso, Instructor, Vehiculo, Aula, and Estudiante.
+  </Card>
+  <Card title="Attendance Schema" icon="calendar-check" href="/reference/schema-asistencia">
+    ClaseTeorica, ClasePractica, and AsistenciaGeneral.
+  </Card>
+</CardGroup>

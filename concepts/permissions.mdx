@@ -1,0 +1,174 @@
+---
+title: "Permissions"
+description: "How PCTauri uses a bitfield model to grant fine-grained permissions to roles on individual resources."
+---
+
+## Overview
+
+PCTauri uses a **bitfield** (bitmask) approach to permissions. Each type of operation (read, create, update, delete, etc.) is represented by a power of two stored as a `Permiso` record. When a role is granted access to a resource via `RolesRecursos`, the `permisos` integer column holds the OR-combination of the permission values that apply.
+
+This model means a single integer can encode any combination of permissions, and checking whether a role has a specific permission is a single bitwise AND operation.
+
+## The Permiso table
+
+The `Permiso` table defines the available permission types. Each row has a unique `nombre` and a unique `valor` that must be a power of two.
+
+```typescript
+export const permiso = sqliteTable(
+  "Permiso",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    nombre: text().notNull(),
+    valor: integer().notNull(),
+    descripcion: text(),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "pendiente"],
+    }).notNull().default("activo"),
+  },
+  (table) => [
+    uniqueIndex("Permiso_nombre_key").on(table.nombre),
+    uniqueIndex("Permiso_valor_key").on(table.valor),
+  ],
+);
+```
+
+The seed script (`src/db/seed.ts`) inserts four base permissions:
+
+| nombre | valor | Binary | descripcion |
+|---|---|---|---|
+| `LEER` | 1 | `0001` | Puede ver listados y detalles |
+| `CREAR` | 2 | `0010` | Puede registrar nuevos datos |
+| `EDITAR` | 4 | `0100` | Puede modificar datos existentes |
+| `ELIMINAR` | 8 | `1000` | Puede borrar o desactivar registros |
+
+The ADMIN role created by the seed is granted `permisos = 15` (all four combined: `1 | 2 | 4 | 8`) on each seeded resource.
+
+<Note>
+The schema enforces uniqueness on both `nombre` and `valor` to prevent duplicate permission definitions. Use `onConflictDoUpdate` (as the seed does) to make seed scripts idempotent.
+</Note>
+
+## The RolesRecursos table
+
+`RolesRecursos` is the junction table that grants a role access to a specific resource, with a bitmask encoding which operations are allowed.
+
+```typescript
+export const rolesRecursos = sqliteTable(
+  "RolesRecursos",
+  {
+    rolId: integer().notNull(),
+    recursoId: integer().notNull(),
+    permisos: integer().default(1).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.rolId, table.recursoId],
+      name: "RolesRecursos_pkey",
+    }),
+    // foreign keys for rolId → Rol and recursoId → Recurso (cascade delete)
+  ],
+);
+```
+
+| Column | Type | Notes |
+|---|---|---|
+| `rolId` | integer FK | References `Rol`. Cascades on delete. |
+| `recursoId` | integer FK | References `Recurso`. Cascades on delete. |
+| `permisos` | integer | Bitmask of allowed permissions. Default `1` (read-only). |
+
+### The Recurso table
+
+A `Recurso` represents a protected area of the application — typically corresponding to a route or a data entity.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer PK | Auto-increment |
+| `nombre` | text | Human-readable name |
+| `ruta` | text | Unique route identifier |
+| `estado` | enum | `activo` \| `inactivo` \| `pendiente` |
+
+## How permission checks work
+
+To determine whether a role has a specific permission on a resource, perform a bitwise AND between the stored `permisos` value and the `valor` of the permission you want to check. If the result is non-zero, the permission is granted.
+
+```typescript
+// Example: check if a role can edit a resource
+const EDITAR = 4; // valor of the 'EDITAR' Permiso record
+
+function hasPermission(permisos: number, permissionValue: number): boolean {
+  return (permisos & permissionValue) !== 0;
+}
+
+// Role has permisos = 7 (1 | 2 | 4 = LEER + CREAR + EDITAR)
+hasPermission(7, EDITAR); // true
+hasPermission(7, 8);      // false — no ELIMINAR
+```
+
+### Granting multiple permissions
+
+To grant a role both read and create access on a resource, OR the values together:
+
+```typescript
+const LEER   = 1;
+const CREAR  = 2;
+
+// Store 3 in RolesRecursos.permisos
+const permisos = LEER | CREAR; // 3
+```
+
+### Revoking a permission
+
+To revoke a single permission from an existing bitmask without affecting the others, AND with the bitwise NOT:
+
+```typescript
+const CREAR = 2;
+let permisos = 7; // leer | crear | editar
+
+// Revoke crear
+permisos = permisos & ~CREAR; // 5 → leer | editar
+```
+
+## Menu visibility with RolesMenus
+
+`RolesMenus` controls which menu items appear in the sidebar for a given role. It has the same structure as `RolesRecursos` but references the `Menu` table instead of `Recurso`.
+
+```typescript
+export const rolesMenus = sqliteTable(
+  "RolesMenus",
+  {
+    rolId: integer().notNull(),
+    menuId: integer().notNull(),
+    permisos: integer().default(1).notNull(),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "pendiente"],
+    }).notNull().default("activo"),
+  },
+  ...
+);
+```
+
+| Column | Notes |
+|---|---|
+| `rolId` | References `Rol` |
+| `menuId` | References `Menu` |
+| `permisos` | Bitmask, default `1` |
+| `estado` | Soft-disable a menu assignment without deleting it |
+
+A menu item is visible to a user if:
+
+1. The user has at least one role that has an entry in `RolesMenus` for that `menuId`.
+2. The `RolesMenus.estado` for that assignment is `'activo'`.
+3. The `Menu.estado` itself is `'activo'`.
+
+## Relationship summary
+
+```
+Rol
+ ├─ RolesRecursos → Recurso  (controls data access per resource)
+ └─ RolesMenus   → Menu      (controls sidebar visibility)
+
+Permiso (lookup table — defines the available bit values)
+```
+
+<Tip>
+When creating a new resource or menu entry, remember to insert a corresponding `RolesRecursos` or `RolesMenus` row for each role that should have access. The default `permisos` value of `1` grants read-only access.
+</Tip>

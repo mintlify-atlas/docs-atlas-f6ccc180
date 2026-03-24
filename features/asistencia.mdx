@@ -1,0 +1,181 @@
+---
+title: "Attendance"
+description: "Track student attendance for theory and practical classes on a weekly calendar grid, mark presence or absence, and schedule additional practical sessions."
+---
+
+Attendance in PCTauri is recorded through `AsistenciaGeneral` records that link an enrollment to a specific class — either a theory class (`ClaseTeorica`) or a practical class (`ClasePractica`). The weekly calendar view is the primary interface for viewing and updating attendance across all active enrollments.
+
+## AsistenciaGeneral schema
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | integer | Auto-incremented primary key |
+| `inscripcionId` | integer | Foreign key to `Inscripcion` |
+| `claseTeoricaId` | integer (nullable) | Foreign key to `ClaseTeorica`; null for practical records |
+| `clasePracticaId` | integer (nullable) | Foreign key to `ClasePractica`; null for theory records |
+| `estadoAsistencia` | enum | `PROGRAMADA`, `PRESENTE`, `FALTA`, or `REPROGRAMADA` |
+| `esReprogramado` | boolean | `true` if this record was created as a replacement for a rescheduled session |
+
+<Note>
+Exactly one of `claseTeoricaId` or `clasePracticaId` is populated on any given record — never both. This is how the system distinguishes between a theory attendance entry and a practical one.
+</Note>
+
+### `estadoAsistencia` values
+
+| Value | Meaning |
+|---|---|
+| `PROGRAMADA` | Class is scheduled; attendance has not yet been marked |
+| `PRESENTE` | Student attended the session |
+| `FALTA` | Student was absent |
+| `REPROGRAMADA` | Session was rescheduled (see [rescheduling](#rescheduling)) |
+
+## Class schemas
+
+<Tabs>
+  <Tab title="Theory (ClaseTeorica)">
+    Theory classes are **shared** across all students enrolled in the same course. One `ClaseTeorica` record covers all students attending that session.
+
+    | Field | Type | Description |
+    |---|---|---|
+    | `id` | integer | Auto-incremented primary key |
+    | `horarioPlantillaId` | integer (nullable) | Schedule template that generated this class |
+    | `aulaId` | integer | Classroom where the class takes place |
+    | `cursoId` | integer | Course this class belongs to |
+    | `fechaExacta` | text | Date of the class (`YYYY-MM-DD`) |
+    | `horaInicio` / `horaFin` | text | Start and end time (e.g., `14:00`) |
+    | `estadoClase` | enum | `PROGRAMADA`, `DICTADA`, or `CANCELADA` |
+
+    **`estadoClase` values for theory**
+
+    | Value | Meaning |
+    |---|---|
+    | `PROGRAMADA` | Class is scheduled but not yet delivered |
+    | `DICTADA` | Class has been delivered |
+    | `CANCELADA` | Class was cancelled |
+  </Tab>
+
+  <Tab title="Practical (ClasePractica)">
+    Practical classes are **per-student**. Each `ClasePractica` record is tied to a single `Inscripcion` and tracks the specific instructor and vehicle assigned to that session.
+
+    | Field | Type | Description |
+    |---|---|---|
+    | `id` | integer | Auto-incremented primary key |
+    | `inscripcionId` | integer | The enrollment this class belongs to |
+    | `instructorId` | integer (nullable) | Assigned instructor |
+    | `vehiculoId` | integer (nullable) | Vehicle assigned for the session |
+    | `fechaExacta` | text | Date of the class (`YYYY-MM-DD`) |
+    | `horaInicio` / `horaFin` | text | Start and end time |
+    | `estadoClase` | enum | `PROGRAMADA`, `COMPLETADA`, or `CANCELADA` |
+
+    **`estadoClase` values for practical**
+
+    | Value | Meaning |
+    |---|---|
+    | `PROGRAMADA` | Session is scheduled |
+    | `COMPLETADA` | Session has been completed |
+    | `CANCELADA` | Session was cancelled |
+  </Tab>
+</Tabs>
+
+## Weekly calendar view
+
+The Attendance page displays a scrollable matrix:
+
+- **Rows**: one per active enrollment, showing the student's name and course.
+- **Columns**: one per day of the current week (Sunday through Saturday).
+- **Cells**: show theory and practical class indicators for that student on that day.
+
+Use the **chevron buttons** to move backward or forward one week. The current week is the default view.
+
+### Cell indicators
+
+Each cell can contain up to two indicators — one for a theory class (blue left border) and one for a practical class (purple left border). Each indicator shows the class time and an icon representing the attendance state:
+
+| Icon | State |
+|---|---|
+| Animated dashed circle | No class record exists yet |
+| Clock | Class exists but attendance has not been marked (`PROGRAMADA`) |
+| Check circle (green) | Student was present (`PRESENTE`) |
+| Clock-4 (yellow) | Session was rescheduled (`REPROGRAMADA`) |
+| X (red) | Student was absent (`FALTA`) |
+
+### Empty cells
+
+If a cell has no scheduled class and no attendance record, it shows a **+** button. Clicking it opens the **Asignar Clase** form, which lets you schedule a new practical class for that student on that date.
+
+## Marking attendance
+
+Click any theory or practical indicator in the grid to open the **Llenar asistencia** form.
+
+<Steps>
+  <Step title="Review the class date">
+    The date field is pre-filled and read-only. Confirm it matches the class you intend to mark.
+  </Step>
+
+  <Step title="Select the attendance status">
+    Choose from **Tipo de asistencia**:
+
+    - For **practical classes**, all four values are available: `PROGRAMADA`, `PRESENTE`, `FALTA`, `REPROGRAMADA`.
+    - For **theory classes**, only `PRESENTE` and `FALTA` are available. `PROGRAMADA` and `REPROGRAMADA` are excluded for theory records.
+  </Step>
+
+  <Step title="Optionally record a payment">
+    Select a **Metodo de pago** if the student is making a payment alongside this session. When a method is selected, a **Pago de la clase (bs.)** field appears. Entering an amount creates a `Pago` record linked to the enrollment.
+
+    Leave the method unselected to save attendance without recording a payment.
+  </Step>
+
+  <Step title="Save">
+    Submitting the form upserts the `AsistenciaGeneral` record. If an attendance record already existed for this class and enrollment, it is updated; otherwise a new one is inserted.
+  </Step>
+</Steps>
+
+<Info>
+Attendance saving and payment saving are independent operations. If the attendance write succeeds but the payment write fails, the attendance is still preserved. An error is logged but does not surface to the user as a failure.
+</Info>
+
+## Scheduling a new practical class
+
+If a student needs a practical session on a day that was not generated at enrollment time, click the **+** in the empty cell for that day.
+
+The **Asignar Clase** form collects:
+
+- **Fecha de la clase** — selected via a calendar picker (only future dates are selectable).
+- **Hora inicio** and **Hora fin**.
+- **Vehiculos disponibles** — vehicle to assign.
+- **Instructores disponibles** — instructor to assign.
+
+Saving inserts a new `ClasePractica` record with `estadoClase = PROGRAMADA`. It appears in the calendar grid on the selected date.
+
+## Rescheduling
+
+When a session cannot take place as scheduled, you can mark its `AsistenciaGeneral` record as `REPROGRAMADA`. This flags the original session as rescheduled without deleting it.
+
+To track the replacement session, schedule a new practical class on the new date using the **+** button and set `esReprogramado = true` on the resulting attendance record.
+
+<Tip>
+The `esReprogramado` flag distinguishes makeup sessions from originally scheduled ones. This is useful for auditing how many times a student has rescheduled within an enrollment period.
+</Tip>
+
+## Progress tracking
+
+The enrollment archive (accessed from the Enrollments page) shows cumulative attendance metrics per enrollment:
+
+| Metric | Source |
+|---|---|
+| Horas Prácticas | Count of `AsistenciaGeneral` records with `estadoAsistencia = PRESENTE` linked to a `ClasePractica` |
+| Horas Teoría | Count of `AsistenciaGeneral` records with `estadoAsistencia = PRESENTE` linked to a `ClaseTeorica` |
+| Progreso general | Combined percentage toward `horasTeoricasReq` and `horasPracticasReq` defined on the `Curso` |
+
+When `progresoGeneral` reaches 100%, the enrollment is eligible for graduation and the **Aprobar y Finalizar** action becomes available in the archive view.
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Enrollments" icon="file-signature" href="/features/inscripciones">
+    See how theory and practical classes are generated at enrollment time.
+  </Card>
+  <Card title="Payments" icon="credit-card" href="/features/pagos">
+    Payments can be recorded inline when marking attendance.
+  </Card>
+</CardGroup>

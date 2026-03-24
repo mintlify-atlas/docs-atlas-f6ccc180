@@ -1,0 +1,186 @@
+---
+title: "Data Model"
+description: "The five-level schema hierarchy that structures all data in PCTauri."
+---
+
+The database schema in `src/db/schema.ts` is organised into five levels. Each level depends on the one above it. This hierarchy reflects the real-world sequence of operations in a driving school: you define a period and a branch before you can create a course, and you create a course before you can enrol a student.
+
+## Level hierarchy
+
+```
+Level 1 — Time, location, and catalogue
+  Gestion · Sucursal · Curso
+
+Level 2 — Actors and resources
+  Estudiante · Instructor · Vehiculo · Aula
+
+Level 3 — Contract and finances
+  Inscripcion · Pago
+
+Level 4 — Operations (templates and classes)
+  HorarioPlantilla · ClaseTeorica · ClasePractica
+
+Level 5 — Attendance
+  AsistenciaGeneral
+```
+
+## Level 1 — Time, location, and catalogue
+
+These tables establish the context in which everything else exists.
+
+### Gestion
+
+A management period (e.g. "Gestión 2025"). All courses and enrolments belong to a `Gestion`. Only one `Gestion` should have `estadoGestion = 'ACTIVA'` at a time.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer PK | Auto-increment |
+| `nombre` | text | Period name |
+| `fechaInicio` | text | Start date |
+| `fechaFin` | text | End date |
+| `estadoGestion` | enum | `ACTIVA` \| `CERRADA` |
+| `estado` | enum | `activo` \| `inactivo` \| `pendiente` |
+
+### Sucursal
+
+A physical branch of the school with a name and address. Courses and classrooms (`Aula`) are tied to a branch.
+
+### Curso
+
+A course offering within a specific `Gestion` and `Sucursal`. Defines the base price, the number of theoretical hours required, and the number of practical hours required.
+
+| Column | Type | Notes |
+|---|---|---|
+| `gestionId` | integer FK | References `Gestion` |
+| `sucursalId` | integer FK | References `Sucursal` |
+| `precioBase` | real | Base tuition price |
+| `horasTeoricasReq` | integer | Required theory hours |
+| `horasPracticasReq` | integer | Required practical hours |
+| `estado` | enum | `activo` \| `inactivo` \| `finalizado` \| `en curso` \| `programado` |
+
+## Level 2 — Actors and resources
+
+### Persona
+
+A base entity that holds personal information shared by both students and instructors. `Estudiante` and `Instructor` each reference `Persona` through a one-to-one foreign key.
+
+| Column | Type | Notes |
+|---|---|---|
+| `nroDocumento` | integer | Unique |
+| `email` | text | Unique |
+| `sexo` | enum | `MASCULINO` \| `FEMENINO` \| `OTRO` |
+| `tipoDocumento` | enum | `CEDULA` \| `PASAPORTE` \| `EXTRANJERO` |
+| `estado` | enum | `activo` \| `inactivo` \| `pendiente` |
+
+### Estudiante
+
+Links a `Persona` to the student role. Has an optional `codigoInterno` (internal code). Enrolments reference `Estudiante`, not `Persona` directly.
+
+### Instructor
+
+Links a `Persona` to the instructor role. Stores `nroLicencia` (unique licence number) and a boolean `disponibilidadActiva` flag.
+
+### Vehiculo
+
+A vehicle in the school's fleet.
+
+| Column | Type | Notes |
+|---|---|---|
+| `placa` | text | Unique licence plate |
+| `marca` | text | Brand/make |
+| `estadoOperativo` | enum | `DISPONIBLE` \| `MANTENIMIENTO` \| `AVERIADO` |
+
+### Aula
+
+A classroom at a specific `Sucursal` with a defined seating capacity. Used by `ClaseTeorica` and `HorarioPlantilla`.
+
+## Level 3 — Contract and finances
+
+### Inscripcion
+
+Represents a student's enrolment in a course for a given management period. Records the agreed price (`precioPactado`), the schedule template selected at enrolment time, and the enrolment outcome.
+
+| Column | Type | Notes |
+|---|---|---|
+| `estudianteId` | integer FK | References `Estudiante` |
+| `cursoId` | integer FK | References `Curso` |
+| `gestionId` | integer FK | References `Gestion` |
+| `horarioPlantillaId` | integer FK | References `HorarioPlantilla` |
+| `precioPactado` | real | Agreed tuition price |
+| `estadoInscripcion` | enum | `pendiente` \| `reprobado` \| `aprobado` |
+| `estado` | enum | `activo` \| `inactivo` \| `pendiente` \| `finalizada` \| `abandonada` |
+
+### Pago
+
+A payment record linked to a single `Inscripcion`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `inscripcionId` | integer FK | References `Inscripcion` (cascades on delete) |
+| `montoPagado` | real | Amount paid |
+| `metodoPago` | enum | `EFECTIVO` \| `TARJETA` \| `TRANSFERENCIA` |
+
+## Level 4 — Operations (templates and classes)
+
+### HorarioPlantilla
+
+A reusable schedule template that defines a recurring weekly slot for a course. Students select a `HorarioPlantilla` when enrolling. Individual class instances are generated from this template.
+
+| Column | Type | Notes |
+|---|---|---|
+| `diaSemana` | enum | `LUNES` through `DOMINGO` |
+| `horaInicio` / `horaFin` | text | Time strings (e.g. `"14:00"`) |
+| `tipo` | enum | `TEORICO` \| `PRACTICO` |
+| `instructorId` | integer FK | Optional — set null on instructor delete |
+| `aulaId` | integer FK | Optional — set null on classroom delete |
+| `cursoId` | integer FK | Required |
+
+### ClaseTeorica
+
+A specific theoretical class instance with an exact date, classroom, and time. Can be linked back to the `HorarioPlantilla` it was generated from. Tracks whether the class was `PROGRAMADA`, `DICTADA`, or `CANCELADA`.
+
+### ClasePractica
+
+A specific practical driving session linked to an `Inscripcion` (not a course directly). Assigns an instructor and a vehicle for that individual session.
+
+| `estadoClase` values | Meaning |
+|---|---|
+| `PROGRAMADA` | Scheduled, not yet completed |
+| `COMPLETADA` | Session was held |
+| `CANCELADA` | Session was cancelled |
+
+## Level 5 — Attendance
+
+### AsistenciaGeneral
+
+Tracks whether a student (via `Inscripcion`) attended a specific class. Exactly one of `claseTeoricaId` or `clasePracticaId` is set per record; the other is null.
+
+| Column | Type | Notes |
+|---|---|---|
+| `inscripcionId` | integer FK | The student enrolment |
+| `claseTeoricaId` | integer FK | Null if practical |
+| `clasePracticaId` | integer FK | Null if theoretical |
+| `estadoAsistencia` | enum | `PROGRAMADA` \| `PRESENTE` \| `FALTA` \| `REPROGRAMADA` |
+| `esReprogramado` | boolean | `true` if this record originated from a reschedule |
+
+<Note>
+`AsistenciaGeneral` does not have a soft-delete `estado` column. When an attendance event is cancelled or rescheduled, its `estadoAsistencia` is updated rather than the row being removed.
+</Note>
+
+## Entity relationship summary
+
+| Entity | References | Referenced by |
+|---|---|---|
+| `Gestion` | — | `Curso`, `Inscripcion` |
+| `Sucursal` | — | `Curso`, `Aula` |
+| `Curso` | `Gestion`, `Sucursal` | `HorarioPlantilla`, `ClaseTeorica`, `Inscripcion` |
+| `Persona` | — | `Estudiante`, `Instructor`, `Usuario` |
+| `Estudiante` | `Persona` | `Inscripcion` |
+| `Instructor` | `Persona` | `HorarioPlantilla`, `ClasePractica` |
+| `Vehiculo` | — | `ClasePractica` |
+| `Aula` | `Sucursal` | `HorarioPlantilla`, `ClaseTeorica` |
+| `Inscripcion` | `Estudiante`, `Curso`, `Gestion`, `HorarioPlantilla` | `Pago`, `ClasePractica`, `AsistenciaGeneral` |
+| `HorarioPlantilla` | `Curso`, `Instructor`?, `Aula`? | `Inscripcion`, `ClaseTeorica` |
+| `ClaseTeorica` | `Curso`, `HorarioPlantilla`?, `Aula` | `AsistenciaGeneral` |
+| `ClasePractica` | `Inscripcion`, `Instructor`?, `Vehiculo`? | `AsistenciaGeneral` |
+| `AsistenciaGeneral` | `Inscripcion`, `ClaseTeorica`?, `ClasePractica`? | — |

@@ -1,0 +1,88 @@
+---
+title: "Payments"
+description: "Record payments against a student's enrollment and view the full payment history for each course."
+---
+
+Each `Pago` record represents a single payment made by a student toward the agreed price (`precioPactado`) of their enrollment. Multiple payments can exist for a single enrollment, reflecting installment arrangements.
+
+## Pago schema
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | integer | Auto-incremented primary key |
+| `inscripcionId` | integer | Foreign key to `Inscripcion` — identifies the enrollment this payment applies to |
+| `montoPagado` | real | Amount paid in this transaction (in Bolivianos) |
+| `fechaPago` | text | Timestamp of the payment (defaults to `CURRENT_TIMESTAMP`) |
+| `metodoPago` | enum | Payment method: `EFECTIVO`, `TARJETA`, or `TRANSFERENCIA` |
+| `estado` | enum | `activo`, `inactivo`, or `pendiente` |
+
+### Payment methods
+
+| Value | Description |
+|---|---|
+| `EFECTIVO` | Cash payment |
+| `TARJETA` | Card payment |
+| `TRANSFERENCIA` | Bank transfer |
+
+## How payments link to enrollments
+
+The relationship is many-to-one: a single `Inscripcion` can have any number of `Pago` records. The sum of all `montoPagado` values for an enrollment represents the total amount collected.
+
+The enrollment's `precioPactado` is the target total. You can compare the two in the enrollment archive, which surfaces `montoPagado` and `precioPactado` side-by-side:
+
+```
+Pagos (Bs.)   [montoPagado] / [precioPactado]
+```
+
+<Note>
+The application does not calculate or enforce a running balance automatically. Payments are recorded manually by administrative staff. There is no outstanding-balance field — the comparison is visual only, displayed in the enrollment archive.
+</Note>
+
+## Recording a payment
+
+Payments can be recorded in two places:
+
+<AccordionGroup>
+  <Accordion title="Inline from the attendance form" defaultOpen={true}>
+    When marking attendance on the weekly calendar, the **Llenar asistencia** form includes optional payment fields:
+
+    1. Select a **Metodo de pago** (`EFECTIVO`, `TARJETA`, or `TRANSFERENCIA`).
+    2. Once a method is selected, the **Pago de la clase (bs.)** field appears.
+    3. Enter the amount and submit.
+
+    A `Pago` record is created alongside the `AsistenciaGeneral` record in the same form submission. If the payment write fails, the attendance record is still saved and the error is logged silently.
+  </Accordion>
+
+  <Accordion title="From the enrollment archive">
+    The enrollment archive card for each `Inscripcion` displays the running payment total. Navigate to **Enrollments**, click **Ver Inscripciones** on a student row, then locate the enrollment card to review the current totals.
+
+    Payment entry from the archive view is done through the attendance form — open any class cell in the attendance grid and use the inline payment fields.
+  </Accordion>
+</AccordionGroup>
+
+## Viewing payment history
+
+The enrollment archive card shows the aggregate paid amount vs. the agreed price. Individual payment records — each with its own `fechaPago`, `montoPagado`, and `metodoPago` — are stored in the `Pago` table and can be queried directly from the database.
+
+<Tip>
+If you need a per-payment breakdown for a specific enrollment, query the `Pago` table filtered by `inscripcionId`. All records with `estado = activo` represent active payments.
+</Tip>
+
+## Cascade behavior
+
+Payment records are linked to their enrollment with an `ON DELETE CASCADE` constraint. If an enrollment record is deleted, all associated `Pago` records are also deleted automatically.
+
+<Warning>
+Deleting an enrollment removes its payment history permanently. The application does not expose an enrollment deletion action in the UI, but this constraint applies at the database level.
+</Warning>
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Enrollments" icon="file-signature" href="/features/inscripciones">
+    View the agreed price (`precioPactado`) and enrollment archive where payment totals are shown.
+  </Card>
+  <Card title="Attendance" icon="calendar-check" href="/features/asistencia">
+    Payments can be recorded inline when marking a session's attendance status.
+  </Card>
+</CardGroup>

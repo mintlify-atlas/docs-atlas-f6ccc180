@@ -1,0 +1,298 @@
+---
+title: "Courses & Branches Schema"
+description: "Full field reference for Gestion, Sucursal, Curso, Instructor, Vehiculo, Aula, and Estudiante."
+---
+
+These tables span Levels 1 and 2 of the schema hierarchy. Level 1 tables (Gestion, Sucursal, Curso) are the catalog foundation. Level 2 tables (Estudiante, Instructor, Vehiculo, Aula) are the actors and resources that operate within that catalog.
+
+## Gestion
+
+An academic management period. All courses and enrollments belong to a `Gestion`.
+
+```typescript
+export const gestion = sqliteTable("Gestion", {
+  id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+  nombre: text().notNull(), // e.g. "Gestión 2025"
+  fechaInicio: text().notNull(),
+  fechaFin: text().notNull(),
+  estadoGestion: text("EstadoGestion", { enum: ["ACTIVA", "CERRADA"] })
+    .notNull()
+    .default("ACTIVA"),
+  createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+  updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+    .notNull()
+    .default("activo"),
+});
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `nombre` | `text` | No | — | Period name (e.g. "Gestión 2025") |
+| `fechaInicio` | `text` | No | — | Start date (ISO-8601 string) |
+| `fechaFin` | `text` | No | — | End date (ISO-8601 string) |
+| `estadoGestion` | `text` | No | `ACTIVA` | `ACTIVA` \| `CERRADA` |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+<Note>
+  `estadoGestion` tracks the business lifecycle (`ACTIVA` / `CERRADA`). The `estado` column is the standard soft-delete flag present on almost every table.
+</Note>
+
+---
+
+## Sucursal
+
+A branch location. Courses and classrooms (`Aula`) belong to a branch.
+
+```typescript
+export const sucursal = sqliteTable("Sucursal", {
+  id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+  nombre: text().notNull(),
+  direccion: text().notNull(),
+  createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+  updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+    .notNull()
+    .default("activo"),
+});
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `nombre` | `text` | No | — | Branch name |
+| `direccion` | `text` | No | — | Street address |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+---
+
+## Curso
+
+A course offering tied to a specific `Gestion` and `Sucursal`. Courses have an extended `estado` enum that tracks their operational lifecycle.
+
+```typescript
+export const curso = sqliteTable(
+  "Curso",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    nombreCurso: text().notNull(),
+    precioBase: real().notNull(),
+    horasTeoricasReq: integer().notNull().default(0),
+    horasPracticasReq: integer().notNull().default(0),
+    gestionId: integer().notNull(),
+    sucursalId: integer().notNull(),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    estado: text("Estado", {
+      enum: ["activo", "inactivo", "finalizado", "en curso", "programado"],
+    }).notNull().default("activo"),
+  },
+  (table) => [
+    foreignKey({ columns: [table.gestionId], foreignColumns: [gestion.id] })
+      .onUpdate("cascade").onDelete("restrict"),
+    foreignKey({ columns: [table.sucursalId], foreignColumns: [sucursal.id] })
+      .onUpdate("cascade").onDelete("restrict"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `nombreCurso` | `text` | No | — | Course name |
+| `precioBase` | `real` | No | — | Base price for enrollment |
+| `horasTeoricasReq` | `integer` | No | `0` | Required theory hours |
+| `horasPracticasReq` | `integer` | No | `0` | Required practical hours |
+| `gestionId` | `integer` | No | — | FK → `Gestion.id` |
+| `sucursalId` | `integer` | No | — | FK → `Sucursal.id` |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `finalizado` \| `en curso` \| `programado` |
+
+<AccordionGroup>
+  <Accordion title="FK: Curso.gestionId → Gestion.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `RESTRICT` — you cannot delete a `Gestion` that has courses. Change the `Gestion.estado` to `inactivo` instead.
+  </Accordion>
+  <Accordion title="FK: Curso.sucursalId → Sucursal.id">
+    - **On update:** `CASCADE`
+    - **On delete:** `RESTRICT` — you cannot delete a `Sucursal` that has courses.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Estudiante
+
+A student profile. Each `Estudiante` has a one-to-one link with a `Persona` and an optional internal code.
+
+```typescript
+export const estudiante = sqliteTable(
+  "Estudiante",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    personaId: integer("personaId").notNull().unique(),
+    codigoInterno: text("codigoInterno").unique(),
+    createdAt: text("createdAt").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text("updatedAt").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+      .notNull()
+      .default("activo"),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.personaId],
+      foreignColumns: [persona.id],
+      name: "Estudiante_personaId_fkey",
+    }).onUpdate("cascade").onDelete("restrict"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `personaId` | `integer` | No | — | FK → `Persona.id` (unique) |
+| `codigoInterno` | `text` | Yes | — | Optional internal student code (unique) |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+**FK `Estudiante_personaId_fkey`:** `onUpdate: CASCADE`, `onDelete: RESTRICT`.
+
+---
+
+## Instructor
+
+An instructor profile. Each `Instructor` has a unique driver's license number and an availability flag.
+
+```typescript
+export const instructor = sqliteTable(
+  "Instructor",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    personaId: integer("personaId").notNull().unique(),
+    nroLicencia: text("nroLicencia").notNull().unique(),
+    disponibilidadActiva: integer("disponibilidadActiva", { mode: "boolean" })
+      .notNull()
+      .default(true),
+    createdAt: text("createdAt").default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text("updatedAt").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+      .notNull()
+      .default("activo"),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.personaId],
+      foreignColumns: [persona.id],
+      name: "Instructor_personaId_fkey",
+    }).onUpdate("cascade").onDelete("restrict"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `personaId` | `integer` | No | — | FK → `Persona.id` (unique) |
+| `nroLicencia` | `text` | No | — | Driver's license number (unique) |
+| `disponibilidadActiva` | `integer` (boolean) | No | `true` | Whether the instructor is available for scheduling |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+**FK `Instructor_personaId_fkey`:** `onUpdate: CASCADE`, `onDelete: RESTRICT`.
+
+<Note>
+  `disponibilidadActiva` is stored as an SQLite integer with `mode: "boolean"`. Drizzle returns it as a JavaScript boolean.
+</Note>
+
+---
+
+## Vehiculo
+
+A vehicle available for practical driving classes. The `estadoOperativo` field tracks its current availability independently of the soft-delete `estado`.
+
+```typescript
+export const vehiculo = sqliteTable("Vehiculo", {
+  id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+  placa: text().notNull().unique(),
+  marca: text().notNull(),
+  estadoOperativo: text("EstadoOperativo", {
+    enum: ["DISPONIBLE", "MANTENIMIENTO", "AVERIADO"],
+  }).notNull().default("DISPONIBLE"),
+  createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+  updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+    .notNull()
+    .default("activo"),
+});
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `placa` | `text` | No | — | License plate number (unique) |
+| `marca` | `text` | No | — | Vehicle make/brand |
+| `estadoOperativo` | `text` | No | `DISPONIBLE` | `DISPONIBLE` \| `MANTENIMIENTO` \| `AVERIADO` |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+---
+
+## Aula
+
+A classroom within a `Sucursal`. Used as the venue for theory classes.
+
+```typescript
+export const aula = sqliteTable(
+  "Aula",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }).notNull(),
+    nombre: text().notNull(),
+    capacidad: integer().notNull(),
+    sucursalId: integer().notNull(),
+    createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+    updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+      .notNull()
+      .default("activo"),
+  },
+  (table) => [
+    foreignKey({ columns: [table.sucursalId], foreignColumns: [sucursal.id] })
+      .onUpdate("cascade").onDelete("restrict"),
+  ],
+);
+```
+
+| Column | Type | Nullable | Default | Description |
+|---|---|---|---|---|
+| `id` | `integer` | No | autoincrement | Primary key |
+| `nombre` | `text` | No | — | Classroom name |
+| `capacidad` | `integer` | No | — | Maximum student capacity |
+| `sucursalId` | `integer` | No | — | FK → `Sucursal.id` |
+| `createdAt` | `text` | No | `CURRENT_TIMESTAMP` | Record creation timestamp |
+| `updatedAt` | `text` | No | `CURRENT_TIMESTAMP` | Last update timestamp |
+| `estado` | `text` | No | `activo` | `activo` \| `inactivo` \| `pendiente` |
+
+**FK `Aula → Sucursal`:** `onUpdate: CASCADE`, `onDelete: RESTRICT`.
+
+---
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Schema Overview" icon="table" href="/reference/schema-overview">
+    Full table hierarchy and common patterns.
+  </Card>
+  <Card title="Enrollments & Payments Schema" icon="file-invoice" href="/reference/schema-inscripciones">
+    Inscripcion, Pago, and HorarioPlantilla.
+  </Card>
+</CardGroup>

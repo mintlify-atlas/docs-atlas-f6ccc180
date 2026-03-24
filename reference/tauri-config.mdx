@@ -1,0 +1,238 @@
+---
+title: "Tauri Configuration"
+description: "Complete reference for tauri.conf.json — the main Tauri v2 configuration file that controls the app window, bundling, security, and build lifecycle."
+---
+
+The `src-tauri/tauri.conf.json` file is the central configuration for the Tauri v2 runtime. It defines the product identity, window behaviour, security policy, and how the frontend is built and served.
+
+## Full configuration
+
+```json
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "autov1",
+  "version": "0.1.0",
+  "identifier": "com.autov1.app",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "autov1",
+        "width": 800,
+        "height": 600,
+        "decorations": false,
+        "transparent": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}
+```
+
+---
+
+## Top-level fields
+
+| Field | Type | Value | Description |
+|---|---|---|---|
+| `productName` | string | `"autov1"` | Human-readable application name shown by the OS |
+| `version` | string | `"0.1.0"` | SemVer application version, embedded in the bundle |
+| `identifier` | string | `"com.autov1.app"` | Reverse-domain bundle identifier, used for app data directories and OS registration |
+
+<Info>
+The `identifier` value (`com.autov1.app`) is used by the OS to determine where application data is stored. On Windows this resolves to `%APPDATA%\com.autov1.app\`.
+</Info>
+
+---
+
+## Build lifecycle
+
+The `build` section controls how Tauri coordinates the frontend dev server and production build.
+
+| Field | Value | Description |
+|---|---|---|
+| `beforeDevCommand` | `pnpm dev` | Command Tauri runs to start the frontend dev server before launching the Rust process |
+| `devUrl` | `http://localhost:1420` | URL the Tauri webview loads during development; must match Vite's configured port |
+| `beforeBuildCommand` | `pnpm build` | Command Tauri runs to compile the frontend before packaging |
+| `frontendDist` | `../dist` | Path (relative to `src-tauri/`) where the compiled frontend assets are located |
+
+### Build commands reference
+
+| Task | Command | What happens |
+|---|---|---|
+| Start dev mode (full desktop) | `pnpm tauri dev` | Runs `pnpm dev` → starts Vite on port 1420, then launches the Tauri window |
+| Production bundle | `pnpm tauri build` | Runs `pnpm build` → compiles TypeScript + Vite, then packages the Rust binary |
+| Frontend only | `pnpm dev` | Starts Vite dev server without opening the Tauri shell |
+| Frontend build only | `pnpm build` | Compiles `tsc && vite build`, outputs to `dist/` |
+
+---
+
+## Window configuration
+
+PCTauri defines a single window under `app.windows`.
+
+| Field | Value | Description |
+|---|---|---|
+| `title` | `"autov1"` | Default window title (overridden at runtime by the custom titlebar component) |
+| `width` | `800` | Initial window width in logical pixels |
+| `height` | `600` | Initial window height in logical pixels |
+| `decorations` | `false` | Disables the OS-native titlebar and window chrome |
+| `transparent` | `true` | Enables a transparent window background for custom styling |
+| `center` | `true` | Opens the window centered on the primary screen |
+
+<Note>
+`decorations: false` removes the OS-native titlebar entirely. PCTauri ships a custom React titlebar component that provides window controls (close, minimise, maximise) and drag behaviour via the Tauri window API. This allows full design control over the chrome while keeping the app frameless and transparent.
+</Note>
+
+---
+
+## Security
+
+```json
+"security": {
+  "csp": null
+}
+```
+
+`csp: null` disables the Content Security Policy header injected by Tauri. This is appropriate during early development but should be tightened before a production release.
+
+<Warning>
+Disabling CSP (`null`) means no restrictions are placed on what scripts or resources the webview can load. Review and set a restrictive CSP policy before distributing the application.
+</Warning>
+
+---
+
+## Bundle
+
+The `bundle` section controls how Tauri packages the application for distribution.
+
+| Field | Value | Description |
+|---|---|---|
+| `active` | `true` | Enables bundle generation when running `tauri build` |
+| `targets` | `"all"` | Builds all platform-appropriate installer formats (NSIS, MSI on Windows; .app/.dmg on macOS; .deb/.AppImage on Linux) |
+| `icon` | array | Paths to icon assets relative to `src-tauri/`, covering all required resolutions and formats |
+
+### Icon assets
+
+| Path | Usage |
+|---|---|
+| `icons/32x32.png` | Windows taskbar / small icon |
+| `icons/128x128.png` | Linux desktop entry |
+| `icons/128x128@2x.png` | HiDPI Linux display |
+| `icons/icon.icns` | macOS application icon |
+| `icons/icon.ico` | Windows application icon |
+
+---
+
+## Rust plugins
+
+Plugins are registered in `src-tauri/src/lib.rs` and declared as dependencies in `Cargo.toml`.
+
+### tauri-plugin-sql
+
+Provides an SQL interface from the frontend JavaScript/TypeScript layer to a native SQLite database. The plugin is initialised with `tauri_plugin_sql::Builder::new().build()` and exposed to the frontend via `@tauri-apps/plugin-sql`.
+
+```toml
+tauri-plugin-sql = { version = "2", features = ["sqlite"] }
+```
+
+### tauri-plugin-opener
+
+Allows the application to open files, URLs, and directories using the OS default handler (e.g. opening a URL in the default browser). Initialised with `tauri_plugin_opener::init()`.
+
+```toml
+tauri-plugin-opener = "2"
+```
+
+---
+
+## Tauri commands
+
+Custom Rust functions are exposed to the frontend via the `#[tauri::command]` macro and registered in the `invoke_handler`.
+
+### `greet`
+
+```rust
+#[tauri::command]
+fn greet(name: &str) -> String {
+    format!("Hello, {}! You've been greeted from Rust!", name)
+}
+```
+
+This is the scaffold command generated by `create-tauri-app`. It demonstrates calling a Rust function from TypeScript using `invoke('greet', { name })`. It is safe to remove or replace when building application-specific commands.
+
+**Full `lib.rs`:**
+
+```rust
+#[tauri::command]
+fn greet(name: &str) -> String {
+    format!("Hello, {}! You've been greeted from Rust!", name)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_sql::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![greet])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+```
+
+**Calling it from TypeScript:**
+
+```typescript
+import { invoke } from '@tauri-apps/api/core';
+
+const message = await invoke<string>('greet', { name: 'PCTauri' });
+// → "Hello, PCTauri! You've been greeted from Rust!"
+```
+
+---
+
+## Rust crate (`Cargo.toml`)
+
+```toml
+[package]
+name = "autov1"
+version = "0.1.0"
+description = "A Tauri App"
+authors = ["you"]
+edition = "2021"
+
+[lib]
+name = "autov1_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri-plugin-sql = { version = "2", features = ["sqlite"] }
+```
+
+The lib is compiled as `staticlib`, `cdylib`, and `rlib` to satisfy linking requirements on all platforms, particularly Windows where a naming conflict between the binary and library targets can otherwise occur.

@@ -1,0 +1,150 @@
+---
+title: "Architecture"
+description: "How the Tauri shell, React frontend, Zustand state, and SQLite database fit together."
+---
+
+PCTauri follows a layered architecture where each layer has a clear responsibility. The Tauri shell provides the native OS window and bridges to Rust plugins. The React frontend handles all UI and business logic. Zustand manages synchronous client state. TanStack Query manages asynchronous server-state fetching and caching. Drizzle ORM translates TypeScript queries into SQL. SQLite stores all data locally on disk.
+
+```
+┌─────────────────────────────────────────┐
+│  Tauri shell (Rust)                     │
+│  tauri_plugin_sql · tauri_plugin_opener │
+├─────────────────────────────────────────┤
+│  React 18 frontend (TypeScript)         │
+│  Custom frameless window + titlebar     │
+├─────────────────────────────────────────┤
+│  Zustand store (authStore)              │
+├─────────────────────────────────────────┤
+│  TanStack Query (server-state cache)    │
+├─────────────────────────────────────────┤
+│  Drizzle ORM (sqlite-proxy driver)      │
+├─────────────────────────────────────────┤
+│  SQLite — proyecto4.db                  │
+│  %APPDATA%\com.autov1.app\             │
+└─────────────────────────────────────────┘
+```
+
+## Tauri shell and Rust backend
+
+The entry point for the Rust side is `src-tauri/src/lib.rs`. It registers two plugins and one custom command:
+
+```rust
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_sql::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![greet])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+```
+
+| Plugin / command | Purpose |
+|---|---|
+| `tauri_plugin_sql` | Exposes the SQLite database to the frontend via a message-passing bridge. All SQL queries from Drizzle ORM go through this plugin. |
+| `tauri_plugin_opener` | Allows the frontend to open files or URLs using the OS default handler. |
+| `greet` command | A scaffold command left from the Tauri template. Not used in production flows. |
+
+## Frameless window
+
+The main window is configured in `tauri.conf.json` with `"decorations": false` and `"transparent": true`:
+
+```json
+"windows": [
+  {
+    "title": "autov1",
+    "width": 800,
+    "height": 600,
+    "decorations": false,
+    "transparent": true,
+    "center": true
+  }
+]
+```
+
+Because the OS title bar is removed, the application renders its own `<CustomTitlebar />` component. This component is mounted unconditionally outside the router so it is always present regardless of the current route.
+
+## React frontend and routing
+
+Routing is handled by [Wouter](https://github.com/molefrog/wouter). The route tree has two top-level branches:
+
+| Path | Behaviour |
+|---|---|
+| `/login` | Renders the login page. Redirects to `/admin` if already authenticated. |
+| `/admin` (nested) | Protected area. Redirects to `/login` if not authenticated. |
+| `/` | Redirects to `/admin` or `/login` based on auth state. |
+
+### Auth guard pattern
+
+Authentication state is read directly from the Zustand `useAuthStore` inside `App.tsx`. The guard is a conditional render, not a wrapper component:
+
+```tsx
+<Route path="/admin" nest>
+  {!isAuthenticated ? (
+    <Redirect to="~/login" />
+  ) : (
+    <Layout>
+      <Switch>
+        <Route path="/" component={Dashboard} />
+        <Route path="/usuarios" component={Usuarios} />
+        {/* ... other protected routes */}
+      </Switch>
+    </Layout>
+  )}
+</Route>
+```
+
+The `nest` prop on the `/admin` route tells Wouter to strip the `/admin` prefix before matching child routes, so each child route is relative (e.g., `/usuarios` matches `/admin/usuarios`).
+
+## Layout
+
+All authenticated pages are wrapped in `<Layout>`, which renders a persistent sidebar (`<Aside />`) on the left and a main content area on the right. The sidebar is responsible for navigation menu rendering based on the logged-in user's roles.
+
+## Database client
+
+Drizzle ORM uses the `sqlite-proxy` driver, which accepts a custom async executor function. The executor in `src/db/client.ts` delegates all queries to the `@tauri-apps/plugin-sql` bridge:
+
+- `run` method calls `sqlite.execute()` for write operations.
+- `get` and `all` methods call `sqlite.select()` and map the result rows.
+- Transaction control statements (`BEGIN`, `COMMIT`, `ROLLBACK`) are intercepted and returned as no-ops because the plugin handles transactions internally.
+
+A singleton pattern ensures only one `Database` instance is opened per session.
+
+## File structure overview
+
+```
+pctauri/
+├── src/
+│   ├── components/
+│   │   ├── Layout.tsx          # Root layout with sidebar and content area
+│   │   ├── CustomTitlebar.tsx  # Custom frameless window titlebar
+│   │   ├── Aside.tsx           # Sidebar with role-filtered navigation
+│   │   └── ui/                 # Radix UI + shadcn components
+│   ├── db/
+│   │   ├── schema.ts           # All Drizzle ORM table definitions
+│   │   ├── client.ts           # sqlite-proxy Drizzle client (Tauri SQL bridge)
+│   │   ├── relations.ts        # Drizzle relational query definitions
+│   │   └── seed.ts             # Seed script for initial data
+│   ├── pages/
+│   │   ├── login/              # Login page and auth mutation
+│   │   ├── Dashboard/          # Main dashboard
+│   │   ├── Usuarios/           # User management
+│   │   ├── Roles/              # Role management
+│   │   ├── Inscripciones/      # Enrollment management + archive
+│   │   ├── asistencia/         # Attendance calendar view
+│   │   └── ...                 # Other module pages
+│   ├── store/
+│   │   ├── authStore.ts        # Zustand auth store (persisted)
+│   │   ├── modalState.tsx      # Global modal state
+│   │   └── AlertState.ts       # Global alert/confirm dialog state
+│   └── App.tsx                 # Router root with auth guards
+├── src-tauri/
+│   ├── src/
+│   │   ├── lib.rs              # Plugin registration and Tauri commands
+│   │   └── main.rs             # Binary entry point
+│   ├── tauri.conf.json         # Tauri configuration
+│   └── Cargo.toml              # Rust dependencies
+├── drizzle.config.ts           # Drizzle Kit configuration
+├── vite.config.ts              # Vite build configuration
+└── package.json                # npm/pnpm scripts and dependencies
+```

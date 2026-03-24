@@ -1,0 +1,113 @@
+---
+title: "Users"
+description: "Manage system user accounts linked to Persona records."
+---
+
+The Users module lets you create and manage the accounts that people use to log in to PCTauri. Every `Usuario` record is linked to exactly one `Persona` record, which stores the person's name, document number, and contact details. Credentials (username and password) are stored separately on the `Usuario` record.
+
+## Schema reference
+
+### Usuario table
+
+| Field | Type | Nullable | Description |
+|---|---|---|---|
+| `id` | `integer` | No | Auto-incremented primary key. |
+| `username` | `text` | No | Login name. Must be unique across the system. |
+| `password` | `text` | No | Hashed password. |
+| `personaId` | `integer` | No | Foreign key to `Persona.id`. One-to-one: each persona can have at most one user account. |
+| `estado` | `text` (enum) | No | Account status. Defaults to `activo`. |
+| `createdAt` | `text` | No | ISO timestamp, set automatically on insert. |
+| `updatedAt` | `text` | No | ISO timestamp, updated on every change. |
+
+### Estado values
+
+| Value | Meaning |
+|---|---|
+| `activo` | The account is enabled and the user can log in. |
+| `inactivo` | The account is disabled. The user cannot log in. |
+| `pendiente` | The account has been created but has not yet been activated. |
+
+### Unique constraints
+
+- `username` — no two user accounts may share the same login name.
+- `personaId` — a `Persona` record can be linked to at most one `Usuario`.
+
+## Linked Persona fields
+
+When you create or edit a user, the form also captures the underlying `Persona` record. The following fields are managed together in a single transaction:
+
+| Persona field | Type | Required | Description |
+|---|---|---|---|
+| `nombres` | `text` | Yes | First name(s). |
+| `primerApellido` | `text` | Yes | First surname. |
+| `segundoApellido` | `text` | No | Second surname. |
+| `nroDocumento` | `integer` | Yes | Identity document number. Unique across all personas. |
+| `tipoDocumento` | `text` (enum) | Yes | `CEDULA`, `PASAPORTE`, or `EXTRANJERO`. |
+| `nroCelular` | `integer` | Yes | Mobile phone number. |
+| `email` | `text` | Yes | Email address. Unique across all personas. |
+| `fechaNacimiento` | `text` | Yes | Date of birth in `YYYY-MM-DD` format. |
+| `sexo` | `text` (enum) | Yes | `MASCULINO`, `FEMENINO`, or `OTRO`. |
+| `direccion` | `text` | No | Residential address. |
+
+<Note>
+Creating or editing a user always runs inside a database transaction. Both the `Usuario` and `Persona` rows are written atomically — if either insert or update fails, the entire operation is rolled back.
+</Note>
+
+## Relationships
+
+```typescript
+// schema.ts (simplified)
+export const usuario = sqliteTable("Usuario", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  username: text().notNull(),
+  password: text().notNull(),
+  personaId: integer().notNull(),
+  estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+    .notNull()
+    .default("activo"),
+});
+```
+
+| Relation | Table | How |
+|---|---|---|
+| Persona | `Persona` | `usuario.personaId → Persona.id` (cascade on update, restrict on delete) |
+| Roles | `UsuariosRoles` | Junction table linking users to one or more roles. |
+
+<Info>
+Deleting a `Persona` is blocked (`ON DELETE RESTRICT`) if a `Usuario` record still references it. Disable or delete the user account first.
+</Info>
+
+## UI workflow
+
+<Steps>
+  <Step title="Open the Users list">
+    Navigate to **Administration → Users**. The table displays each user's `id`, `username`, full name, document number, and `estado`.
+  </Step>
+  <Step title="Create a user">
+    Click **Nuevo Usuario**. A modal opens with two sections: credentials (`username`, `password`) and personal data (`Persona` fields). All required fields are marked with an asterisk. On submit, the app inserts a `Persona` row and a `Usuario` row in a single transaction.
+  </Step>
+  <Step title="Edit a user">
+    Click the pencil icon on any row with `estado = activo`. The same modal opens pre-populated with the existing data. The mutation updates both the `Usuario` and `Persona` records.
+  </Step>
+  <Step title="Disable or re-enable a user">
+    Click the trash icon to disable an active account, or the check icon to re-enable an inactive one. A confirmation dialog appears before the status change is applied.
+  </Step>
+</Steps>
+
+<Warning>
+The edit action is only available for users with `estado = activo`. To edit an inactive user, re-enable the account first.
+</Warning>
+
+## FAQ
+
+<AccordionGroup>
+  <Accordion title="Can I delete a user permanently?">
+    The UI provides a soft-disable action (`inactivo`) rather than a hard delete. A `pendiente` user can be transitioned to `activo` or `inactivo` by updating the `estado` field directly in the database or via a future admin action.
+  </Accordion>
+  <Accordion title="What happens if I try to create a user with a duplicate username?">
+    The database enforces a unique index on `username`. Drizzle ORM will throw an error, which surfaces as a toast notification: "Error al procesar la solicitud".
+  </Accordion>
+  <Accordion title="How is authentication state managed?">
+    After login the `useAuthStore` (Zustand + `persist`) stores `{ id, username, roles }` in `localStorage` under the key `auth-storage`. The `isAuthenticated` flag controls route access across the app.
+  </Accordion>
+</AccordionGroup>

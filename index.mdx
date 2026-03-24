@@ -1,97 +1,66 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "PCTauri — Driving School Manager"
+description: "A modern desktop application for managing driving schools — built with Tauri, React, and TypeScript."
 ---
 
-## Setting up
-
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get the app running on your machine in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Architecture" icon="layer-group" href="/architecture">
+    Understand the Tauri + React + SQLite stack.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Data Model" icon="database" href="/concepts/data-model">
+    Explore the full database schema and entity relationships.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Features" icon="list-check" href="/features/usuarios">
+    Browse all management modules from users to attendance.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What is PCTauri?
 
-Everything you need to create world-class documentation.
+PCTauri is a **desktop management system for driving schools**, packaged as a native Windows application using [Tauri](https://tauri.app). It combines a React + TypeScript frontend with a local SQLite database to deliver a fully offline-capable school administration tool.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+The application covers the complete student lifecycle — from enrollment through scheduling, attendance tracking, and payment recording — all within a single, role-protected interface.
 
-## Need inspiration?
+## Core modules
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={3}>
+  <Card title="Users & Roles" icon="users" href="/features/usuarios">
+    Manage staff accounts with role-based access control.
+  </Card>
+  <Card title="Courses" icon="graduation-cap" href="/features/cursos">
+    Create and track driving courses per branch and period.
+  </Card>
+  <Card title="Enrollments" icon="file-signature" href="/features/inscripciones">
+    Register students into courses with custom pricing.
+  </Card>
+  <Card title="Instructors" icon="id-badge" href="/features/instructores">
+    Assign licensed instructors to practical sessions.
+  </Card>
+  <Card title="Vehicles" icon="car" href="/features/vehiculos">
+    Track vehicle availability and operational status.
+  </Card>
+  <Card title="Attendance" icon="calendar-check" href="/features/asistencia">
+    Record and reschedule both theory and driving sessions.
+  </Card>
+</CardGroup>
+
+## Technology stack
+
+| Layer | Technology |
+|---|---|
+| Desktop shell | Tauri v2 (Rust) |
+| Frontend | React 18 + TypeScript |
+| Routing | Wouter |
+| State management | Zustand (with persistence) |
+| Database | SQLite via Tauri SQL plugin |
+| ORM / migrations | Drizzle ORM + drizzle-kit |
+| UI components | Radix UI + shadcn/ui + Tailwind CSS v4 |
+| Data fetching | TanStack Query v5 |
+| Build tool | Vite |
+
+<Note>
+PCTauri stores all data locally using SQLite. No internet connection or external server is required during normal operation. The database file lives in the system's AppData directory at `%APPDATA%\com.autov1.app\proyecto4.db`.
+</Note>

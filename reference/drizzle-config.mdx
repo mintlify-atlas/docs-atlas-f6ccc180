@@ -1,0 +1,145 @@
+---
+title: "Drizzle ORM Configuration"
+description: "Reference for drizzle.config.ts — the Drizzle Kit configuration that controls schema location, SQLite database path, migration output, and CLI behaviour."
+---
+
+PCTauri uses [Drizzle ORM](https://orm.drizzle.team) with a SQLite backend. The `drizzle.config.ts` file at the project root configures both the runtime ORM and the `drizzle-kit` CLI used for schema introspection and migrations.
+
+## Full configuration
+
+```typescript
+import { defineConfig } from "drizzle-kit";
+import path from "path";
+
+// Automatically detects the AppData/Roaming path on Windows
+const appData = process.env.APPDATA;
+const dbPath = path.join(appData!, "com.autov1.app", "proyecto4.db");
+
+export default defineConfig({
+  schema: "./src/db/schema.ts",
+  out: "./drizzle",
+  dialect: "sqlite",
+  dbCredentials: {
+    // Normalise backslashes to forward slashes for SQLite URL format
+    url: `file:${dbPath.replace(/\\/g, "/")}`,
+  },
+  verbose: true,
+  strict: true,
+});
+```
+
+---
+
+## Configuration fields
+
+| Field | Value | Description |
+|---|---|---|
+| `schema` | `"./src/db/schema.ts"` | Path to the TypeScript file that exports the Drizzle table definitions |
+| `out` | `"./drizzle"` | Directory where `drizzle-kit generate` writes SQL migration files |
+| `dialect` | `"sqlite"` | Database dialect; selects the SQLite driver and SQL flavour |
+| `verbose` | `true` | Prints every SQL statement executed during migrations to stdout |
+| `strict` | `true` | Exits with an error instead of prompting interactively when a destructive migration is detected |
+
+---
+
+## Database path
+
+The database file location is computed at config-load time from the Windows `APPDATA` environment variable:
+
+```
+%APPDATA%\com.autov1.app\proyecto4.db
+```
+
+A typical resolved path on Windows looks like:
+
+```
+C:\Users\<username>\AppData\Roaming\com.autov1.app\proyecto4.db
+```
+
+Because the SQLite URL format requires forward slashes, all backslashes in the Windows path are replaced before the URL is constructed:
+
+```typescript
+url: `file:${dbPath.replace(/\\/g, "/")}`
+// e.g. → file:C:/Users/username/AppData/Roaming/com.autov1.app/proyecto4.db
+```
+
+<Warning>
+The `APPDATA` environment variable is Windows-specific. This configuration assumes the development machine and target deployment are both Windows. Running `drizzle-kit` commands on macOS or Linux will fail because `APPDATA` is undefined.
+</Warning>
+
+<Info>
+The `identifier` in `tauri.conf.json` (`com.autov1.app`) must match the directory name used here so that the Tauri runtime and Drizzle Kit both point to the same database file.
+</Info>
+
+---
+
+## Migration workflow
+
+### Generate a migration
+
+Run this after modifying `src/db/schema.ts` to produce a new SQL migration file in the `./drizzle` directory:
+
+```bash
+pnpm drizzle-kit generate
+```
+
+Drizzle Kit compares the current schema against the last snapshot and writes only the diff as a numbered SQL file (e.g. `drizzle/0001_add_students_table.sql`).
+
+### Apply migrations
+
+```bash
+pnpm drizzle-kit migrate
+```
+
+Runs all pending migration files against the SQLite database at the configured `dbCredentials.url`.
+
+### Push schema directly (development shortcut)
+
+```bash
+pnpm drizzle-kit push
+```
+
+Pushes the current schema directly to the database without generating migration files. Useful for rapid iteration during development; do not use in production as it bypasses the migration history.
+
+### Inspect the database
+
+```bash
+pnpm drizzle-kit studio
+```
+
+Opens the Drizzle Studio browser UI connected to the configured database.
+
+---
+
+## Migration output directory
+
+Migration files are written to `./drizzle/` (relative to the project root). This directory is committed to version control and acts as the single source of truth for schema change history.
+
+```
+drizzle/
+  meta/
+    _journal.json        # migration journal tracked by drizzle-kit
+    0000_snapshot.json   # schema snapshot after each migration
+  0000_initial.sql       # generated SQL migration files
+  0001_add_column.sql
+  ...
+```
+
+<Tip>
+Commit the entire `./drizzle` directory to version control. The `_journal.json` file is what Drizzle Kit uses to determine which migrations have already been applied.
+</Tip>
+
+---
+
+## devDependencies
+
+Both `drizzle-orm` (runtime) and `drizzle-kit` (CLI) are installed as dev dependencies:
+
+| Package | Version | Role |
+|---|---|---|
+| `drizzle-orm` | `^0.45.1` | Runtime query builder and schema definition API |
+| `drizzle-kit` | `^0.31.9` | CLI for migration generation, push, and Studio |
+
+<Note>
+`drizzle-orm` is listed under `devDependencies` in `package.json` because the frontend bundle does not use it directly — database queries are performed through the Tauri SQL plugin bridge. Only the type definitions and schema are imported by the frontend.
+</Note>

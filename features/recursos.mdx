@@ -1,0 +1,120 @@
+---
+title: "Resources"
+description: "Register application routes as named resources and control which roles can access them."
+---
+
+A resource represents a named section or route of the application. Resources are the anchor point for access control: you link roles to resources (with a permission bitmask) and link menus to resources so the sidebar knows which route each item points to.
+
+## Schema reference
+
+### Recurso table
+
+| Field | Type | Nullable | Description |
+|---|---|---|---|
+| `id` | `integer` | No | Auto-incremented primary key. |
+| `nombre` | `text` | No | Display name for the resource (e.g., `Usuarios`, `Reportes`). |
+| `ruta` | `text` | No | Application route path (e.g., `/admin/usuarios`). Must be unique. |
+| `estado` | `text` (enum) | No | Resource status. Defaults to `activo`. |
+| `createdAt` | `text` | No | ISO timestamp, set automatically on insert. |
+| `updatedAt` | `text` | No | ISO timestamp, updated on every change. |
+
+### Estado values
+
+| Value | Meaning |
+|---|---|
+| `activo` | The resource is active and accessible to authorized roles. |
+| `inactivo` | The resource is disabled. |
+| `pendiente` | Created but not yet active. |
+
+### Unique constraint
+
+`ruta` has a unique index (`Recurso_ruta_key`). No two resources may share the same route path.
+
+## Resource schema
+
+```typescript
+// schema.ts (simplified)
+export const recurso = sqliteTable("Recurso", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  nombre: text().notNull(),
+  ruta: text().notNull(),
+  estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+    .notNull()
+    .default("activo"),
+});
+```
+
+## Relationships
+
+### Resources → Menus
+
+A `Menu` row can reference a `Recurso` via `Menu.recursoId`. This tells the navigation which application route a menu item maps to. When a resource is deleted, the foreign key is set to `NULL` on the linked menu rows (`ON DELETE SET NULL`).
+
+### Resources ↔ Roles — `RolesRecursos`
+
+The `RolesRecursos` junction table grants roles access to resources with a permission bitmask.
+
+| Field | Type | Description |
+|---|---|---|
+| `rolId` | `integer` | Foreign key to `Rol.id`. |
+| `recursoId` | `integer` | Foreign key to `Recurso.id`. |
+| `permisos` | `integer` | Combined permission bitmask. Defaults to `1`. |
+
+The composite primary key is `(rolId, recursoId)`. Both foreign keys cascade on update and delete.
+
+The Recursos list page shows the assigned roles inline for each resource:
+
+```typescript
+// Recursos/useActions.tsx (simplified)
+const data = await db.query.recurso.findMany({
+  with: {
+    menus: { columns: { nombre: true } },
+    rolesRecursos: {
+      columns: { recursoId: true, permisos: true },
+      with: { rol: { columns: { nombre: true } } },
+    },
+  },
+});
+```
+
+## UI workflow
+
+<Steps>
+  <Step title="Open the Resources list">
+    Navigate to **Administration → Resources**. The table shows each resource's `id`, `nombre`, `ruta`, assigned roles (as badges), and `estado`.
+  </Step>
+  <Step title="Create a resource">
+    Click **Nuevo recurso**. The form collects:
+    - **Nombre** — the display name.
+    - **Menu** — the menu item to associate with this resource (sets `Menu.recursoId`).
+    - **Tipo permiso** — whether the resource is a front-end (`Aplicacion`) or server-side (`Servidor`) route.
+    - **Roles** — one or more roles to grant access (multi-select).
+    - **Permisos** — one or more permission definitions to combine into the bitmask (multi-select).
+
+    On submit, a transaction inserts the `Recurso` row, updates the linked `Menu.recursoId`, and inserts `RolesRecursos` rows with the calculated `permisos` sum.
+  </Step>
+  <Step title="Edit a resource">
+    Click the pencil icon on an active resource. The form opens pre-populated. On submit, the mutation updates the `Recurso` row, re-assigns `Menu.recursoId`, deletes the existing `RolesRecursos` rows, and inserts the new ones.
+  </Step>
+  <Step title="Disable or re-enable a resource">
+    Click the trash icon to disable or the check icon to re-enable. A confirmation dialog appears before the status change is applied.
+  </Step>
+</Steps>
+
+<Info>
+All create and edit operations run inside a database transaction. If any step fails (for example, an invalid `rolId`), the entire operation is rolled back.
+</Info>
+
+## FAQ
+
+<AccordionGroup>
+  <Accordion title="Can two resources share the same ruta?">
+    No. The unique index `Recurso_ruta_key` prevents this. Attempting to insert a duplicate route will surface a toast error.
+  </Accordion>
+  <Accordion title="What happens to menus when a resource is deleted?">
+    The foreign key `Menu.recursoId` is configured with `ON DELETE SET NULL`. Deleting a resource sets `recursoId = NULL` on all menus that referenced it; the menu items themselves are not removed.
+  </Accordion>
+  <Accordion title="How is the permisos bitmask calculated?">
+    The form uses a multi-select for permissions. On submit, the selected `Permiso.valor` values are reduced (summed) and stored as a single integer in `RolesRecursos.permisos`. See the [Permissions](/features/permisos) page for details on bitmask design.
+  </Accordion>
+</AccordionGroup>

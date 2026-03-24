@@ -1,0 +1,248 @@
+---
+title: "Environment & Build"
+description: "Development environment requirements, build scripts, Vite and TypeScript configuration, and platform notes for PCTauri."
+---
+
+## Prerequisites
+
+<Steps>
+  <Step title="Install Node.js (LTS)">
+    Download and install the current LTS release from [nodejs.org](https://nodejs.org). Node is required to run Vite, the TypeScript compiler, and all frontend tooling.
+  </Step>
+
+  <Step title="Install pnpm">
+    PCTauri uses pnpm as its package manager.
+
+    ```bash
+    npm install -g pnpm
+    ```
+  </Step>
+
+  <Step title="Install the Rust toolchain (stable)">
+    Install `rustup` from [rustup.rs](https://rustup.rs), then ensure the stable toolchain is active:
+
+    ```bash
+    rustup default stable
+    rustup update
+    ```
+  </Step>
+
+  <Step title="Install Tauri CLI v2 system dependencies">
+    On Windows, install the [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) and WebView2 (included with Windows 10/11). Then install the Tauri CLI through pnpm — it is already listed as a dev dependency (`@tauri-apps/cli ^2`) and will be available via `pnpm tauri`.
+  </Step>
+
+  <Step title="Install project dependencies">
+    ```bash
+    pnpm install
+    ```
+  </Step>
+</Steps>
+
+### Recommended editor setup
+
+| Tool | Purpose |
+|---|---|
+| VS Code | Primary editor |
+| [Tauri extension](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) | Tauri command palette, config validation |
+| [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer) | Rust language server for `src-tauri/` |
+
+---
+
+## Scripts
+
+All scripts are defined in `package.json`:
+
+```json
+"scripts": {
+  "dev": "vite",
+  "build": "tsc && vite build",
+  "preview": "vite preview",
+  "tauri": "tauri"
+}
+```
+
+### Script reference
+
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Starts the Vite dev server on port 1420 (frontend only, no Tauri window) |
+| `pnpm build` | Runs `tsc` for type-checking then `vite build`; outputs to `dist/` |
+| `pnpm preview` | Serves the production build locally for verification |
+| `pnpm tauri dev` | Starts the full desktop app: runs `pnpm dev` first, then launches the Tauri shell |
+| `pnpm tauri build` | Runs `pnpm build` then packages the Rust binary and installer bundles |
+| `pnpm drizzle-kit generate` | Generates SQL migration files from schema changes |
+| `pnpm drizzle-kit migrate` | Applies pending migrations to the SQLite database |
+| `pnpm drizzle-kit push` | Pushes schema directly to the database (development only) |
+| `pnpm drizzle-kit studio` | Opens Drizzle Studio in the browser |
+
+<Tip>
+Use `pnpm tauri dev` as the primary development command. It handles both the Vite dev server and the native window in a single process, with hot-module replacement active.
+</Tip>
+
+---
+
+## Vite configuration
+
+```typescript
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+const host = process.env.TAURI_DEV_HOST;
+import path from "path";
+
+export default defineConfig(async () => ({
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
+    },
+  },
+  clearScreen: false,
+  server: {
+    port: 1420,
+    strictPort: true,
+    host: host || false,
+    hmr: host
+      ? {
+          protocol: "ws",
+          host,
+          port: 1421,
+        }
+      : undefined,
+    watch: {
+      ignored: ["**/src-tauri/**"],
+    },
+  },
+}));
+```
+
+### Key Vite settings
+
+| Setting | Value | Reason |
+|---|---|---|
+| `port` | `1420` | Must match `devUrl` in `tauri.conf.json`; Tauri hardcodes this URL to load the webview |
+| `strictPort` | `true` | Fails immediately if port 1420 is occupied, preventing a silent misconfiguration |
+| `clearScreen` | `false` | Prevents Vite from clearing the terminal so Rust compiler errors remain visible |
+| `watch.ignored` | `**/src-tauri/**` | Prevents Vite from watching Rust source files (Cargo handles its own rebuilds) |
+| `resolve.alias` | `@` → `./src` | Allows absolute-style imports (`@/components/...`) throughout the frontend |
+| `TAURI_DEV_HOST` | env variable | When set (e.g. for mobile/remote targets), Vite binds to that host and exposes an HMR WebSocket on port 1421 |
+
+### Plugins
+
+| Plugin | Package | Purpose |
+|---|---|---|
+| React | `@vitejs/plugin-react` | JSX transform and Fast Refresh for React 18 |
+| Tailwind CSS | `@tailwindcss/vite` | Native Vite integration for Tailwind CSS v4 |
+
+---
+
+## TypeScript configuration
+
+The project uses a composite TypeScript setup with three config files.
+
+### `tsconfig.json` (main / app)
+
+```json
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"]
+    },
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src"],
+  "references": [{ "path": "./tsconfig.node.json" }]
+}
+```
+
+| Option | Value | Effect |
+|---|---|---|
+| `target` | `ES2020` | Output JavaScript compatible with the Chromium-based WebView2 runtime |
+| `moduleResolution` | `bundler` | Optimised resolution for Vite's bundler; allows `.ts` imports without extensions |
+| `noEmit` | `true` | TypeScript only type-checks; Vite handles the actual transpilation |
+| `jsx` | `react-jsx` | Uses the React 17+ automatic JSX transform (no explicit `React` import needed) |
+| `strict` | `true` | Enables all strict type-checking flags |
+| `paths` | `@/*` → `./src/*` | Mirrors the `resolve.alias` in Vite for consistent module resolution |
+
+### `tsconfig.node.json` (build tooling)
+
+```json
+{
+  "compilerOptions": {
+    "composite": true,
+    "skipLibCheck": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowSyntheticDefaultImports": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["vite.config.ts"]
+}
+```
+
+This config governs `vite.config.ts` itself. `composite: true` enables TypeScript project references so the main config can reference it.
+
+### `tsconfig.app.json`
+
+A minimal supplemental config that declares the `@/*` path alias for tooling compatibility. It is intentionally sparse — the full compiler options live in `tsconfig.json`.
+
+```json
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  }
+}
+```
+
+---
+
+## Database location
+
+The SQLite database is stored in the OS application data directory identified by the Tauri bundle identifier (`com.autov1.app`).
+
+| Platform | Path |
+|---|---|
+| Windows | `%APPDATA%\com.autov1.app\proyecto4.db` |
+| macOS | `~/Library/Application Support/com.autov1.app/proyecto4.db` |
+| Linux | `~/.local/share/com.autov1.app/proyecto4.db` |
+
+<Warning>
+The `drizzle.config.ts` file reads the `APPDATA` environment variable directly, which is only available on Windows. Running Drizzle Kit CLI commands (migrations, studio) on macOS or Linux requires manually setting this variable or updating the config for cross-platform use.
+</Warning>
+
+---
+
+## Platform support
+
+PCTauri is currently developed and targeted for **Windows**. Evidence of this in the configuration:
+
+- `drizzle.config.ts` reads `process.env.APPDATA` (Windows-only)
+- The database path uses `com.autov1.app` which maps to `AppData\Roaming` on Windows
+- The `icons/icon.ico` asset is Windows-specific
+
+The Tauri v2 runtime itself is cross-platform and the `bundle.targets: "all"` setting will produce macOS and Linux bundles if built on those platforms, but the database path configuration requires adjustment before those builds are functional.
+
+<Info>
+To support macOS and Linux, replace the `APPDATA`-based path computation in `drizzle.config.ts` with a call to Tauri's `appDataDir()` API, which resolves correctly on all platforms.
+</Info>

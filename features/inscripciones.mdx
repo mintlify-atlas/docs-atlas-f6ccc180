@@ -1,0 +1,176 @@
+---
+title: "Enrollments"
+description: "Register students into courses, assign schedules and custom pricing, and manage the full enrollment lifecycle from start to graduation."
+---
+
+An **enrollment** (`Inscripcion`) is the central record that links a student to a course in a given management period. It captures the agreed price, the date range, the assigned schedule template, and the progression toward course completion.
+
+## Enrollment schema
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | integer | Auto-incremented primary key |
+| `estudianteId` | integer | Foreign key to `Estudiante` |
+| `cursoId` | integer | Foreign key to `Curso` |
+| `gestionId` | integer | Foreign key to `Gestion` (management period) |
+| `precioPactado` | real | Agreed price, may differ from the course's `precioBase` |
+| `fechaInicio` | text | Start date of the enrollment (`YYYY-MM-DD`) |
+| `fechaFin` | text | End date of the enrollment (`YYYY-MM-DD`) |
+| `horarioPlantillaId` | integer | Foreign key to `HorarioPlantilla` — the theory schedule template |
+| `fechaInscripcion` | text | Timestamp when the enrollment was created |
+| `estadoInscripcion` | enum | Academic outcome: `pendiente`, `aprobado`, or `reprobado` |
+| `estado` | enum | Operational status: `activo`, `inactivo`, `pendiente`, `finalizada`, or `abandonada` |
+
+### `estadoInscripcion` values
+
+| Value | Meaning |
+|---|---|
+| `pendiente` | Enrollment is in progress — the student has not yet been graded |
+| `aprobado` | Student completed the required hours and was passed |
+| `reprobado` | Enrollment was closed without completing the required hours |
+
+### `estado` values
+
+| Value | Meaning |
+|---|---|
+| `activo` | Enrollment is currently running |
+| `inactivo` | Enrollment has been deactivated |
+| `pendiente` | Created but not yet active |
+| `finalizada` | Course period has ended |
+| `abandonada` | Student dropped out before completing |
+
+## Student schema
+
+A `Estudiante` record is a thin wrapper around a `Persona`. It is created automatically the first time a person is enrolled.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | integer | Auto-incremented primary key |
+| `personaId` | integer | Foreign key to `Persona` (unique — one record per person) |
+| `codigoInterno` | text | Optional internal identifier assigned to the student |
+| `estado` | enum | `activo`, `inactivo`, or `pendiente` |
+
+<Note>
+The enrollment form searches for an existing `Persona` record by document number. If a match is found, the personal data fields are pre-filled and locked. If no match is found, a new `Persona` and a new `Estudiante` are created as part of the same transaction.
+</Note>
+
+## How enrollments connect the data model
+
+An `Inscripcion` sits at the intersection of several entities:
+
+- **Student → Course**: ties a specific `Estudiante` to a `Curso`.
+- **Period**: the `gestionId` records which `Gestion` (e.g., "Gestión 2025") the enrollment belongs to.
+- **Theory schedule**: `horarioPlantillaId` links to a `HorarioPlantilla` record that defines the day of the week and time slot for theory classes.
+- **Practical classes**: `ClasePractica` records are generated per-student at enrollment time based on the practical day and time entered in the form.
+- **Attendance**: every `AsistenciaGeneral` record for the student references the `inscripcionId`.
+- **Payments**: every `Pago` record is also linked back through `inscripcionId`.
+
+## `precioPactado` vs `precioBase`
+
+When you create an enrollment, the form pre-fills **Precio con descuento** with the course's `precioBase`. You can edit this field to record a negotiated or discounted price. The value you save becomes `precioPactado` — the amount the student is expected to pay in total.
+
+<Tip>
+The system does not prevent `precioPactado` from being lower than `precioBase`. Use this to record scholarship arrangements or individual agreements without altering the course price for other students.
+</Tip>
+
+## Schedule template (`HorarioPlantilla`)
+
+Each `HorarioPlantilla` record defines a recurring time slot for a course:
+
+| Field | Description |
+|---|---|
+| `diaSemana` | Day of the week (`LUNES` through `DOMINGO`) |
+| `horaInicio` / `horaFin` | Start and end time (e.g., `14:00`) |
+| `tipo` | `TEORICO` or `PRACTICO` |
+| `aulaId` | Classroom for theory sessions |
+| `instructorId` | Default instructor for the slot |
+
+When you select a course in the enrollment form, the **Horarios** dropdown is populated with the `HorarioPlantilla` records for that course. The selected template determines which days theory `ClaseTeorica` records are generated across the enrollment's date range.
+
+<Info>
+Theory classes are shared across students: if a `ClaseTeorica` already exists for the same course and date, the system reuses it rather than creating a duplicate. Practical classes are always per-student.
+</Info>
+
+## Enrollment workflow
+
+<Steps>
+  <Step title="Open the enrollment form">
+    Click **Nueva inscripcion** in the top-right corner of the Enrollments page. The form opens in a modal dialog.
+  </Step>
+
+  <Step title="Look up or register the student">
+    Enter the document type and document number, then move focus out of the field. The system searches for an existing `Persona` record.
+
+    - **Found**: personal data fields (name, email, phone, etc.) are pre-filled and locked for editing.
+    - **Not found**: all personal data fields remain editable. A new `Persona` and `Estudiante` are created on save.
+  </Step>
+
+  <Step title="Select course and period">
+    Choose a **Curso** from the dropdown. The `gestionId` is derived automatically from the selected course. The **Precio con descuento** field pre-fills with the course's `precioBase`; edit it if needed.
+  </Step>
+
+  <Step title="Set the date range">
+    Enter **Fecha Inicio** and **Fecha Fin**. These dates determine the span over which theory and practical classes are generated.
+  </Step>
+
+  <Step title="Assign the theory schedule">
+    Pick a schedule template from the **Horarios** dropdown. The available options are the `HorarioPlantilla` records linked to the selected course.
+  </Step>
+
+  <Step title="Configure the practical schedule">
+    In the **Horario práctico** section, select:
+
+    - The **day of the week** for practical sessions.
+    - **Hora inicio** and **Hora fin**.
+    - The **Instructor** assigned to the student.
+    - The **Vehiculo** to use.
+
+    The system generates one `ClasePractica` per matching weekday within the enrollment's date range.
+  </Step>
+
+  <Step title="Save the enrollment">
+    Submitting the form creates the `Inscripcion` record and triggers batch generation of `ClaseTeorica` and `ClasePractica` records for the full date range in a single transaction.
+  </Step>
+</Steps>
+
+## Archive view
+
+The main Enrollments page lists **students** (not individual enrollments). Each row shows the student's name, document number, and current `estado`. Click **Ver Inscripciones** on any row to open that student's enrollment archive.
+
+The archive view displays one card per `Inscripcion`, showing:
+
+- Course name and date range.
+- `estadoInscripcion` badge (`pendiente`, `aprobado`, or `reprobado`).
+- A progress bar (`progresoGeneral`) calculated from attended vs. required hours.
+- Metrics for practical hours attended, theory hours attended, and total amount paid vs. `precioPactado`.
+
+### Closing an enrollment
+
+When `estadoInscripcion` is `pendiente`, two actions are available at the bottom of each card:
+
+<AccordionGroup>
+  <Accordion title="Aprobar y Finalizar">
+    Available when `progresoGeneral` reaches 100%. Sets `estadoInscripcion` to `aprobado`. Use this when the student has completed all required theory and practical hours.
+  </Accordion>
+  <Accordion title="Finalizar Curso (reprobado)">
+    Available at any progress level. Sets `estadoInscripcion` to `reprobado`. Use this when the enrollment period ends but the student has not met the hour requirements.
+  </Accordion>
+  <Accordion title="Marcar Abandono">
+    Sets the enrollment `estado` to `abandonada`. Use this when the student stops attending before the course period ends. The enrollment remains in the archive for record-keeping.
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+Closing an enrollment (`aprobado`, `reprobado`, or `abandonada`) is not reversible through the UI. Verify attendance and payment data in the archive before finalizing.
+</Warning>
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Attendance" icon="calendar-check" href="/features/asistencia">
+    Track theory and practical session attendance linked to this enrollment.
+  </Card>
+  <Card title="Payments" icon="credit-card" href="/features/pagos">
+    Record and view payments against the enrollment's agreed price.
+  </Card>
+</CardGroup>

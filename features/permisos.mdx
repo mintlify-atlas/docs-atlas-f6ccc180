@@ -1,0 +1,117 @@
+---
+title: "Permissions"
+description: "Define named bitmask values used to express fine-grained access rights on resources and menus."
+---
+
+Permissions are named integer values used as bitmask flags. Rather than storing a list of allowed actions, PCTauri combines multiple permission values into a single integer field (`permisos`) on the `RolesRecursos` and `RolesMenus` tables. This lets you express combined access rights compactly.
+
+## Schema reference
+
+### Permiso table
+
+| Field | Type | Nullable | Description |
+|---|---|---|---|
+| `id` | `integer` | No | Auto-incremented primary key. |
+| `nombre` | `text` | No | Unique display name (e.g., `LEER`, `ESCRIBIR`). |
+| `valor` | `integer` | No | Unique bitmask value (e.g., `1`, `2`, `4`, `8`). |
+| `descripcion` | `text` | Yes | Optional explanation of what this permission grants. |
+| `estado` | `text` (enum) | No | Defaults to `activo`. |
+| `createdAt` | `text` | No | ISO timestamp, set automatically on insert. |
+| `updatedAt` | `text` | No | ISO timestamp, updated on every change. |
+
+### Estado values
+
+| Value | Meaning |
+|---|---|
+| `activo` | The permission is available for assignment. |
+| `inactivo` | The permission is disabled and should not be used in new assignments. |
+| `pendiente` | Created but not yet activated. |
+
+### Unique constraints
+
+- `nombre` — no two permissions may share the same name (`Permiso_nombre_key`).
+- `valor` — no two permissions may share the same integer value (`Permiso_valor_key`).
+
+## How bitmask permissions work
+
+```typescript
+// schema.ts (simplified)
+export const permiso = sqliteTable("Permiso", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  nombre: text().notNull(),
+  valor: integer().notNull(),
+  descripcion: text(),
+  estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+    .notNull()
+    .default("activo"),
+});
+```
+
+The `permisos` field on `RolesRecursos` stores the sum of selected `Permiso.valor` entries. The seed script defines the following four base permissions:
+
+| nombre | valor | descripcion |
+|---|---|---|
+| `LEER` | `1` | Puede ver listados y detalles |
+| `CREAR` | `2` | Puede registrar nuevos datos |
+| `EDITAR` | `4` | Puede modificar datos existentes |
+| `ELIMINAR` | `8` | Puede borrar o desactivar registros |
+
+For example, a role granted `LEER` + `CREAR` on a resource stores `permisos = 3` (i.e., `1 + 2`). Full access is `permisos = 15` (i.e., `1 + 2 + 4 + 8`).
+
+<Tip>
+Use powers of two for `valor` (1, 2, 4, 8, …) so individual permissions can be tested and combined without ambiguity.
+</Tip>
+
+## Where permissions are applied
+
+Permissions defined here are referenced in two places:
+
+| Table | Field | Role |
+|---|---|---|
+| `RolesRecursos` | `permisos` | Combined bitmask of permissions granted to a role for a resource. |
+| `RolesMenus` | `permisos` | Combined bitmask of permissions granted to a role for a menu entry. |
+
+The Recursos form presents all active `Permiso` records as a multi-select. When the form is submitted, the selected `valor` fields are summed and stored as a single integer.
+
+```typescript
+// Recursos/useActions.tsx (simplified)
+const permisosCount = permisos.reduce((prev, act) => {
+  return prev + Number(act);
+}, 0);
+// permisosCount is stored in rolesRecursos.permisos
+```
+
+## UI workflow
+
+<Steps>
+  <Step title="Open the Permissions list">
+    Navigate to **Administration → Permissions**. The table shows each permission's `id`, `nombre`, `valor`, and `estado`.
+  </Step>
+  <Step title="Create a permission">
+    Click **Nuevo permiso**. A modal opens with two required fields: **Nombre** and **Valor** (the integer bitmask value). Choose a power-of-two value that has not already been used.
+  </Step>
+  <Step title="Edit a permission">
+    Click the pencil icon on an active permission to update its `nombre` or `valor`.
+  </Step>
+  <Step title="Disable or re-enable a permission">
+    Click the trash icon to disable or the check icon to re-enable. A confirmation dialog appears before the change is applied.
+  </Step>
+</Steps>
+
+<Warning>
+Changing the `valor` of an existing permission does not retroactively update the `permisos` bitmasks already stored in `RolesRecursos` or `RolesMenus`. Update role–resource assignments manually after modifying a permission value.
+</Warning>
+
+## FAQ
+
+<AccordionGroup>
+  <Accordion title="What happens if I assign the same valor to two permissions?">
+    The database enforces a unique index on `valor` (`Permiso_valor_key`). The insert will fail and a toast error will be shown.
+  </Accordion>
+  <Accordion title="Can I use non-power-of-two values?">
+    The schema accepts any integer. However, only powers of two guarantee that individual flags can be tested with bitwise AND without collisions. Non-power-of-two values may produce ambiguous combined bitmasks.
+  </Accordion>
+  <Accordion title="Where do I assign permissions to a role?">
+    Permission assignment happens in the Recursos form under **Roles y Permisos**. Select the desired roles and permissions from the multi-select controls; the combined `valor` sum is written to `RolesRecursos.permisos`.
+  </Accordion>
+</AccordionGroup>

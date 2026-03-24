@@ -1,0 +1,158 @@
+---
+title: "Menus"
+description: "Configure navigation items, their hierarchy, icons, and role-based visibility."
+---
+
+Menus define the navigation items that appear in the application sidebar. You can nest items by setting a `padreId`, control display order with `orden`, attach a Lucide icon, and link the menu item to a resource. Role visibility is controlled via the `RolesMenus` junction table.
+
+## Schema reference
+
+### Menu table
+
+| Field | Type | Nullable | Description |
+|---|---|---|---|
+| `id` | `integer` | No | Auto-incremented primary key. |
+| `nombre` | `text` | No | Display label shown in the sidebar. |
+| `ruta` | `text` | No | Route path for this navigation item. Must be unique. |
+| `icono` | `text` | Yes | Lucide icon name in PascalCase (e.g., `UsersRound`, `ShieldCheck`). |
+| `orden` | `integer` | No | Position within the same level of the hierarchy. Defaults to `0`. |
+| `padreId` | `integer` | Yes | Self-referential foreign key to `Menu.id`. `NULL` for top-level items. |
+| `recursoId` | `integer` | Yes | Foreign key to `Recurso.id`. Links the menu item to an application resource. |
+| `estado` | `text` (enum) | No | Item status. Defaults to `activo`. |
+
+### Estado values
+
+| Value | Meaning |
+|---|---|
+| `activo` | The menu item is visible to users with the appropriate role. |
+| `inactivo` | The menu item is hidden. |
+| `pendiente` | Created but not yet active. |
+
+### Unique constraint
+
+`ruta` has a unique index (`Menu_ruta_key`). No two menu items may share the same route path.
+
+## Menu schema
+
+```typescript
+// schema.ts (simplified)
+export const menu = sqliteTable("Menu", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  nombre: text().notNull(),
+  ruta: text().notNull(),
+  icono: text(),
+  orden: integer().default(0).notNull(),
+  padreId: integer(),
+  recursoId: integer(),
+  estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+    .notNull()
+    .default("activo"),
+});
+```
+
+## Hierarchical structure
+
+Menu items can be nested to any depth using the self-referential `padreId` foreign key.
+
+- A top-level item has `padreId = NULL`.
+- A child item sets `padreId` to the `id` of its parent.
+- Deleting a parent cascades (`ON DELETE CASCADE`) and removes all its children automatically.
+- Updating a parent's `id` cascades to all children (`ON UPDATE CASCADE`).
+
+```
+Dashboard              (id=1, padreId=NULL, orden=1)
+Administración         (id=2, padreId=NULL, orden=2)
+  ├── Usuarios         (id=3, padreId=2,    orden=1)
+  ├── Roles            (id=4, padreId=2,    orden=2)
+  └── Permisos         (id=5, padreId=2,    orden=3)
+```
+
+<Warning>
+Deleting a parent menu item also deletes all of its children because of the `ON DELETE CASCADE` constraint. Reassign children to a different parent before deleting.
+</Warning>
+
+## Ordering menu items
+
+The `orden` field is an integer that controls the display order of items at the same hierarchy level. Lower numbers appear first. The form accepts any integer; items with equal `orden` values are sorted by database insertion order.
+
+## Role-based visibility — `RolesMenus`
+
+To make a menu item visible to a role, add a row to the `RolesMenus` junction table.
+
+| Field | Type | Description |
+|---|---|---|
+| `rolId` | `integer` | Foreign key to `Rol.id`. |
+| `menuId` | `integer` | Foreign key to `Menu.id`. |
+| `permisos` | `integer` | Permission bitmask for this menu–role pair. Defaults to `1`. |
+| `estado` | `text` (enum) | Assignment status: `activo`, `inactivo`, or `pendiente`. |
+
+The composite primary key is `(rolId, menuId)`. Deleting either the role or the menu item cascades and removes the `RolesMenus` row.
+
+## Icons
+
+The `icono` field stores a Lucide icon name in PascalCase format. The Menus page renders icons dynamically using `lucide-react/dynamic`:
+
+```typescript
+// Menus/page.tsx (simplified)
+import { DynamicIcon } from "lucide-react/dynamic";
+
+// Convert PascalCase to kebab-case for the dynamic loader
+export const toKebabCase = (str: string): IconName =>
+  str.split(/(?=[A-Z0-9])/).filter(Boolean).join("-").toLowerCase() as IconName;
+
+<DynamicIcon name={toKebabCase(data?.icono || "CircleQuestionMark")} size={18} />
+```
+
+If `icono` is `NULL` or unrecognized, the component falls back to the `CircleQuestionMark` icon.
+
+## Relationships
+
+| Relation | Table | How |
+|---|---|---|
+| Parent item | `Menu` (self) | `Menu.padreId → Menu.id` (cascade on update and delete) |
+| Resource | `Recurso` | `Menu.recursoId → Recurso.id` (set null on delete) |
+| Roles | `RolesMenus` | Junction table; cascade on update and delete |
+
+## UI workflow
+
+<Steps>
+  <Step title="Open the Menus list">
+    Navigate to **Administration → Menus**. The table shows each item's `id`, icon, `nombre`, `orden`, `ruta`, and `estado`. The default page size is 5 items.
+  </Step>
+  <Step title="Create a menu item">
+    Click **Nuevo menu**. The form collects:
+    - **Nombre** — the display label (required).
+    - **Orden** — the integer sort position (required).
+    - **Icono** — a Lucide icon selected from the icon picker (required).
+    - **Ruta** — the route path (required).
+
+    On submit, the row is inserted into the `Menu` table. The `orden` field is cast to a number before the insert.
+  </Step>
+  <Step title="Edit a menu item">
+    Click the pencil icon on an active item. The form opens pre-populated with existing values. Saving updates the row; the `menus-aside` query cache is also invalidated so the sidebar refreshes immediately.
+  </Step>
+  <Step title="Disable or re-enable a menu item">
+    Click the trash icon to set `estado = inactivo` or the check icon to restore `activo`. A confirmation dialog appears before the change is applied. Toggling status also invalidates the `menus-aside` cache.
+  </Step>
+</Steps>
+
+<Info>
+Both create and edit mutations invalidate the `menus-aside` query key in addition to `menus-list`, so the application sidebar updates in real time without a page reload.
+</Info>
+
+## FAQ
+
+<AccordionGroup>
+  <Accordion title="How do I create a submenu?">
+    Set the `padreId` field on the child menu item to the `id` of the intended parent. Currently the `padreId` must be set directly in the database or via a future form field; the current create/edit form does not expose a parent selector.
+  </Accordion>
+  <Accordion title="What happens to child items when I disable a parent?">
+    Disabling (setting `estado = inactivo`) a parent does not cascade the status change to children — it only affects the parent row. To hide the entire subtree, disable each child individually or handle visibility logic at the rendering layer.
+  </Accordion>
+  <Accordion title="Can two menu items share the same ruta?">
+    No. The unique index `Menu_ruta_key` prevents duplicate route paths.
+  </Accordion>
+  <Accordion title="How are menus assigned to roles?">
+    Assignments are stored in the `RolesMenus` table with `(rolId, menuId)` as the composite key. The form to manage these assignments is part of the Roles and Resources workflows.
+  </Accordion>
+</AccordionGroup>

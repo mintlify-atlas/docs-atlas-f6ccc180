@@ -1,0 +1,144 @@
+---
+title: "Authentication and Roles"
+description: "How users log in, how auth state is persisted, and how roles control access."
+---
+
+## Overview
+
+PCTauri uses a simple username-based login flow. After a successful login, the user's data and role assignments are stored in a Zustand store that is persisted to `localStorage`. All protected routes check this store before rendering.
+
+Roles are stored in the database as `Rol` records. Each user can have multiple roles via the `UsuariosRoles` junction table. Roles are then mapped to menus (`RolesMenus`) and resources (`RolesRecursos`) to control what a user can see and do.
+
+## Auth store
+
+The auth store is defined in `src/store/authStore.ts` using Zustand with the `persist` middleware:
+
+```typescript
+interface User {
+  id: number;
+  username: string;
+  roles?: { rolId: number; }[];
+}
+
+interface AuthState {
+  user: User | null;
+  isAuthenticated: boolean;
+  setAuth: (user: User) => void;
+  logout: () => void;
+}
+
+export const useAuthStore = create<AuthState>()(
+  persist(
+    (set) => ({
+      user: null,
+      isAuthenticated: false,
+      setAuth: (user) => set({ user, isAuthenticated: true }),
+      logout: () => set({ user: null, isAuthenticated: false }),
+    }),
+    {
+      name: 'auth-storage',
+    }
+  )
+);
+```
+
+The `persist` middleware serialises the store state to `localStorage` under the key `auth-storage`. This means the session survives a page reload without requiring the user to log in again.
+
+### Store API
+
+| Member | Type | Description |
+|---|---|---|
+| `user` | `User \| null` | The authenticated user object, or `null` when logged out. |
+| `isAuthenticated` | `boolean` | `true` after a successful `setAuth` call. |
+| `setAuth(user)` | function | Sets `user` and flips `isAuthenticated` to `true`. Called on login success. |
+| `logout()` | function | Clears `user` and sets `isAuthenticated` to `false`. |
+
+## Login flow
+
+The login mutation in `src/pages/login/useActions.tsx` performs the following steps:
+
+1. Queries the `Usuario` table for a row matching the entered username.
+2. Loads the user's role assignments (`usuariosRoles`) in the same query using Drizzle's `with` option.
+3. If no matching user is found, throws an error and shows a toast notification.
+4. On success, calls `setAuth` with the user's `id`, `username`, and `roles`, then navigates to `/admin/usuarios`.
+
+```typescript
+const usuarioLogin = await db.query.usuario.findFirst({
+  where: (usuario, { eq }) => eq(usuario.username, values["username"]),
+  with: {
+    usuariosRoles: {
+      columns: { rolId: true },
+    },
+  },
+});
+```
+
+<Warning>
+The current implementation does not verify the password — the password comparison is commented out. This must be addressed before any production deployment.
+</Warning>
+
+## Route guard
+
+The guard lives in `src/App.tsx`. The `isAuthenticated` value is read directly from the store and used as a conditional render inside the Wouter `<Route>` for `/admin`:
+
+```tsx
+const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+
+<Route path="/admin" nest>
+  {!isAuthenticated ? (
+    <Redirect to="~/login" />
+  ) : (
+    <Layout>...</Layout>
+  )}
+</Route>
+```
+
+The inverse guard on `/login` redirects authenticated users away from the login page:
+
+```tsx
+<Route path="/login">
+  {isAuthenticated ? <Redirect to="/admin" /> : <Login />}
+</Route>
+```
+
+## User and role schema
+
+The `Usuario` table stores credentials and links to a `Persona` record for personal details. The `UsuariosRoles` junction table connects users to their assigned roles.
+
+```
+Usuario
+  └─ UsuariosRoles (usuarioId, rolId)
+        └─ Rol
+              ├─ RolesMenus (rolId, menuId)  → Menu visibility
+              └─ RolesRecursos (rolId, recursoId)  → Resource permissions
+```
+
+### UsuariosRoles
+
+| Column | Type | Notes |
+|---|---|---|
+| `usuarioId` | integer FK | References `Usuario` (cascade delete) |
+| `rolId` | integer FK | References `Rol` (cascade delete) |
+| `asignadoEl` | text | Assignment timestamp |
+| `estado` | enum | `activo` \| `inactivo` \| `pendiente` |
+
+### Rol
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer PK | Auto-increment |
+| `nombre` | text | Unique role name |
+| `descripcion` | text | Optional description |
+| `estado` | enum | `activo` \| `inactivo` \| `pendiente` |
+
+## Menu visibility
+
+`RolesMenus` maps a role to the menus it is permitted to see. The `Menu` table supports a parent-child hierarchy via `padreId` and can optionally reference a `Recurso` via `recursoId`.
+
+When rendering the sidebar, the application queries `RolesMenus` for the current user's role IDs and renders only the menus whose `estado` is `activo` and that are included in the result set.
+
+## Next steps
+
+<Card title="Permissions" icon="lock" href="/concepts/permissions">
+  Learn how the bitfield-based permission system controls read, write, and delete access on individual resources.
+</Card>

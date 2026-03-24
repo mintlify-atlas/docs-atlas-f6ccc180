@@ -1,0 +1,174 @@
+---
+title: "Schema Overview"
+description: "A high-level map of all 22 tables in the PCTauri SQLite database, their hierarchy, and common patterns."
+---
+
+The PCTauri database is a single SQLite file stored at `%APPDATA%\com.autov1.app\proyecto4.db`. All tables are defined with [Drizzle ORM](https://orm.drizzle.team/) in `src/db/schema.ts`.
+
+<Info>
+  The database dialect is `sqlite`. The Drizzle config reads the path from `process.env.APPDATA` at runtime, so the file location is Windows-specific.
+</Info>
+
+## Five-level hierarchy
+
+Tables are organized into five operational levels plus a cross-cutting auth/RBAC layer.
+
+### Level 1 — Time, location, and catalog
+
+Foundational reference data that everything else depends on.
+
+| Table | Purpose |
+|---|---|
+| `Gestion` | An academic management period (e.g., "Gestión 2025") with a start and end date |
+| `Sucursal` | A branch location with a name and address |
+| `Curso` | A course offering tied to a specific `Gestion` and `Sucursal` |
+
+### Level 2 — Actors and resources
+
+The people and physical resources that participate in courses.
+
+| Table | Purpose |
+|---|---|
+| `Estudiante` | A student profile linked to a `Persona` |
+| `Instructor` | An instructor profile with a driver's license number |
+| `Vehiculo` | A vehicle with a unique license plate |
+| `Aula` | A classroom with a seating capacity, belonging to a `Sucursal` |
+
+### Level 3 — Contract and finance
+
+The enrollment contract and payment records for a student in a course.
+
+| Table | Purpose |
+|---|---|
+| `Inscripcion` | An enrollment linking a student to a course, with a negotiated price and schedule |
+| `Pago` | A payment transaction against an `Inscripcion` |
+
+### Level 4 — Operations and scheduling
+
+The schedule templates and the actual class sessions generated from them.
+
+| Table | Purpose |
+|---|---|
+| `HorarioPlantilla` | A reusable schedule slot (day of week + time) belonging to a `Curso` |
+| `ClaseTeorica` | A concrete theory class session in an `Aula` on a specific date |
+| `ClasePractica` | A concrete practical driving session for an `Inscripcion` on a specific date |
+
+### Level 5 — Attendance
+
+| Table | Purpose |
+|---|---|
+| `AsistenciaGeneral` | One attendance record per student per class, referencing either a `ClaseTeorica` or a `ClasePractica` |
+
+### Cross-cutting — Auth and RBAC
+
+| Table | Purpose |
+|---|---|
+| `Persona` | Base identity record (name, document number, contact info) |
+| `Usuario` | Login credentials linked one-to-one with a `Persona` |
+| `Rol` | A named role (e.g., Administrador, Instructor) |
+| `Permiso` | A named permission with a bitmask integer value |
+| `Recurso` | A backend resource identified by a route path |
+| `Menu` | A navigation menu item, optionally nested and linked to a `Recurso` |
+| `RolesRecursos` | Junction: which roles can access which resources, with a `permisos` bitmask |
+| `RolesMenus` | Junction: which roles can see which menu items, with a `permisos` bitmask |
+| `UsuariosRoles` | Junction: role assignments for users, with a timestamp |
+
+## All tables at a glance
+
+| Table | Level | Key FKs |
+|---|---|---|
+| `Persona` | Auth | — |
+| `Usuario` | Auth | `personaId → Persona` |
+| `Rol` | Auth | — |
+| `Permiso` | Auth | — |
+| `Recurso` | Auth | — |
+| `Menu` | Auth | `padreId → Menu`, `recursoId → Recurso` |
+| `RolesRecursos` | Auth | `rolId → Rol`, `recursoId → Recurso` |
+| `RolesMenus` | Auth | `rolId → Rol`, `menuId → Menu` |
+| `UsuariosRoles` | Auth | `usuarioId → Usuario`, `rolId → Rol` |
+| `Gestion` | 1 | — |
+| `Sucursal` | 1 | — |
+| `Curso` | 1 | `gestionId → Gestion`, `sucursalId → Sucursal` |
+| `Estudiante` | 2 | `personaId → Persona` |
+| `Instructor` | 2 | `personaId → Persona` |
+| `Vehiculo` | 2 | — |
+| `Aula` | 2 | `sucursalId → Sucursal` |
+| `Inscripcion` | 3 | `estudianteId`, `cursoId`, `gestionId`, `horarioPlantillaId` |
+| `Pago` | 3 | `inscripcionId → Inscripcion` |
+| `HorarioPlantilla` | 4 | `cursoId → Curso`, `instructorId?`, `aulaId?` |
+| `ClaseTeorica` | 4 | `cursoId`, `aulaId`, `horarioPlantillaId?` |
+| `ClasePractica` | 4 | `inscripcionId`, `instructorId?`, `vehiculoId?` |
+| `AsistenciaGeneral` | 5 | `inscripcionId`, `claseTeoricaId?`, `clasePracticaId?` |
+
+## Common patterns
+
+### The `estado` field
+
+Almost every table includes an `estado` column that acts as a soft-delete and lifecycle flag:
+
+```typescript
+estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+  .notNull()
+  .default("activo")
+```
+
+<Note>
+  `AsistenciaGeneral` is the one exception — it intentionally has no `estado` column. Its lifecycle is managed entirely through the `estadoAsistencia` field.
+</Note>
+
+Some tables extend this with table-specific status fields alongside `estado`:
+
+| Table | Extra status field | Values |
+|---|---|---|
+| `Gestion` | `estadoGestion` | `ACTIVA`, `CERRADA` |
+| `Curso` | `estado` (extended) | `activo`, `inactivo`, `finalizado`, `en curso`, `programado` |
+| `Inscripcion` | `estadoInscripcion` | `pendiente`, `reprobado`, `aprobado` |
+| `Inscripcion` | `estado` (extended) | `activo`, `inactivo`, `pendiente`, `finalizada`, `abandonada` |
+| `Vehiculo` | `estadoOperativo` | `DISPONIBLE`, `MANTENIMIENTO`, `AVERIADO` |
+| `ClaseTeorica` | `estadoClase` | `PROGRAMADA`, `DICTADA`, `CANCELADA` |
+| `ClasePractica` | `estadoClase` | `PROGRAMADA`, `COMPLETADA`, `CANCELADA` |
+| `AsistenciaGeneral` | `estadoAsistencia` | `PROGRAMADA`, `PRESENTE`, `FALTA`, `REPROGRAMADA` |
+
+### Timestamps
+
+All tables (except the three pure junction tables `RolesRecursos`, `RolesMenus`, and `UsuariosRoles`) carry:
+
+```typescript
+createdAt: text().default(sql`(CURRENT_TIMESTAMP)`).notNull(),
+updatedAt: text().notNull().default(sql`(CURRENT_TIMESTAMP)`),
+```
+
+Both columns store ISO-8601 strings. `updatedAt` is not auto-updated by SQLite triggers — the application layer is responsible for setting it on writes.
+
+### Soft-delete pattern
+
+Records are never hard-deleted in normal operation. Setting `estado = 'inactivo'` is the standard way to deactivate a record. Hard deletes only occur via cascade when a parent record is physically removed.
+
+<Warning>
+  Several foreign keys use `onDelete: "restrict"`, which prevents deleting a parent record that still has active children. Deactivate via `estado` before attempting a delete.
+</Warning>
+
+## Database location
+
+```
+%APPDATA%\com.autov1.app\proyecto4.db
+```
+
+On a standard Windows install this resolves to `C:\Users\<username>\AppData\Roaming\com.autov1.app\proyecto4.db`.
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Personas & Users Schema" icon="user" href="/reference/schema-personas">
+    Persona, Usuario, Rol, Permiso, Recurso, Menu, and the RBAC junction tables.
+  </Card>
+  <Card title="Courses & Branches Schema" icon="graduation-cap" href="/reference/schema-cursos">
+    Gestion, Sucursal, Curso, Instructor, Vehiculo, Aula, and Estudiante.
+  </Card>
+  <Card title="Enrollments & Payments Schema" icon="file-invoice" href="/reference/schema-inscripciones">
+    Inscripcion, Pago, and HorarioPlantilla.
+  </Card>
+  <Card title="Attendance Schema" icon="calendar-check" href="/reference/schema-asistencia">
+    ClaseTeorica, ClasePractica, and AsistenciaGeneral.
+  </Card>
+</CardGroup>

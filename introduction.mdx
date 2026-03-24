@@ -1,0 +1,62 @@
+---
+title: "Introduction"
+description: "PCTauri is a desktop application for managing driving school operations, built for school administrators."
+---
+
+PCTauri is a desktop application that centralises the day-to-day management of a driving school. It handles student enrolment, instructor scheduling, vehicle tracking, payment recording, and attendance — all from a single offline-capable executable that runs on Windows.
+
+The application is built with [Tauri v2](https://tauri.app) as the native shell, [React 18](https://react.dev) for the user interface, and a local [SQLite](https://sqlite.org) database accessed through [Drizzle ORM](https://orm.drizzle.team). Because the database lives on the user's machine, no internet connection or external server is required after installation.
+
+## Who it is for
+
+PCTauri is designed for **driving school administrators** who need to:
+
+- Register and track students from enrolment to graduation.
+- Assign instructors and vehicles to practical sessions.
+- Record payments and monitor outstanding balances.
+- Take attendance for both theoretical and practical classes.
+- Manage multiple branches under a single application.
+
+## Key capabilities
+
+<CardGroup cols={2}>
+  <Card title="Student management" icon="user-graduate">
+    Register students, assign internal codes, and track their full enrolment history across courses and periods.
+  </Card>
+  <Card title="Course and schedule management" icon="calendar">
+    Create courses within a management period, define schedule templates, and generate individual class instances from those templates.
+  </Card>
+  <Card title="Payments" icon="credit-card">
+    Record payments per enrolment with support for cash, card, and bank transfer. Track the agreed price against what has been paid.
+  </Card>
+  <Card title="Attendance tracking" icon="clipboard-check">
+    Mark attendance for theoretical and practical sessions. Reschedule missed classes and maintain a full audit trail.
+  </Card>
+  <Card title="Instructor and vehicle tracking" icon="car">
+    Manage instructor licences and availability, and track vehicle operational status across the fleet.
+  </Card>
+  <Card title="Role-based access control" icon="shield">
+    Assign roles to users, then control which menus they can see and which actions they can perform on each resource using a bitfield permission model.
+  </Card>
+</CardGroup>
+
+## Tech stack
+
+| Layer | Technology | Version |
+|---|---|---|
+| Desktop shell | Tauri | v2 |
+| Frontend framework | React | 18 |
+| Language | TypeScript | ~5.6 |
+| Database | SQLite (via tauri-plugin-sql) | — |
+| ORM | Drizzle ORM | ^0.45 |
+| Global state | Zustand | ^5 |
+| Routing | Wouter | ^3 |
+| Server-state / caching | TanStack Query | v5 |
+| Styling | Tailwind CSS | v4 |
+| Build tool | Vite | v6 |
+
+## Next steps
+
+<Card title="Quickstart" icon="rocket" href="/quickstart">
+  Get the application running on your machine in minutes.
+</Card>

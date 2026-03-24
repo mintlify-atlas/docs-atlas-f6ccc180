@@ -1,0 +1,117 @@
+---
+title: "Roles"
+description: "Define named permission groups and assign them to users, resources, and menus."
+---
+
+Roles are named groups that bundle access rights together. You assign one or more roles to a user, and the system uses those role assignments to determine which resources and menu items the user can see and interact with.
+
+## Schema reference
+
+### Rol table
+
+| Field | Type | Nullable | Description |
+|---|---|---|---|
+| `id` | `integer` | No | Auto-incremented primary key. |
+| `nombre` | `text` | No | Unique display name for the role (e.g., `Administrador`, `Instructor`). |
+| `descripcion` | `text` | Yes | Optional free-text description of what this role is for. |
+| `estado` | `text` (enum) | No | Role status. Defaults to `activo`. |
+
+### Estado values
+
+| Value | Meaning |
+|---|---|
+| `activo` | The role is in use and can be assigned to users. |
+| `inactivo` | The role is disabled. Existing assignments are retained but the role cannot be selected for new assignments. |
+| `pendiente` | The role has been created but is not yet active. |
+
+<Note>
+The `nombre` field has a unique index (`Rol_nombre_key`). No two roles may share the same name.
+</Note>
+
+## Role schema
+
+```typescript
+// schema.ts (simplified)
+export const rol = sqliteTable("Rol", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  nombre: text().notNull(),
+  descripcion: text(),
+  estado: text("Estado", { enum: ["activo", "inactivo", "pendiente"] })
+    .notNull()
+    .default("activo"),
+});
+```
+
+## Relationships
+
+### Users ↔ Roles — `UsuariosRoles`
+
+The `UsuariosRoles` junction table records which users have which roles.
+
+| Field | Type | Description |
+|---|---|---|
+| `usuarioId` | `integer` | Foreign key to `Usuario.id`. |
+| `rolId` | `integer` | Foreign key to `Rol.id`. |
+| `asignadoEl` | `text` | ISO timestamp of when the role was assigned. Set automatically. |
+| `estado` | `text` (enum) | Assignment status: `activo`, `inactivo`, or `pendiente`. |
+
+The composite primary key is `(usuarioId, rolId)`. Deleting a `Usuario` or `Rol` cascades and removes the corresponding `UsuariosRoles` rows.
+
+### Roles ↔ Resources — `RolesRecursos`
+
+Each role can be granted access to one or more resources. The `permisos` field stores the combined permission bitmask for that role–resource pair.
+
+| Field | Type | Description |
+|---|---|---|
+| `rolId` | `integer` | Foreign key to `Rol.id`. |
+| `recursoId` | `integer` | Foreign key to `Recurso.id`. |
+| `permisos` | `integer` | Bitmask of permissions granted. Defaults to `1`. |
+
+### Roles ↔ Menus — `RolesMenus`
+
+Each role can be linked to one or more menu items, controlling which navigation entries are visible.
+
+| Field | Type | Description |
+|---|---|---|
+| `rolId` | `integer` | Foreign key to `Rol.id`. |
+| `menuId` | `integer` | Foreign key to `Menu.id`. |
+| `permisos` | `integer` | Bitmask of permissions for this menu entry. Defaults to `1`. |
+| `estado` | `text` (enum) | Assignment status: `activo`, `inactivo`, or `pendiente`. |
+
+<Info>
+Deleting a `Rol` cascades to both `RolesRecursos` and `RolesMenus`, removing all associated access grants automatically.
+</Info>
+
+## UI workflow
+
+<Steps>
+  <Step title="Open the Roles list">
+    Navigate to **Administration → Roles**. The table shows each role's `id`, `nombre`, `descripcion`, and `estado`.
+  </Step>
+  <Step title="Create a role">
+    Click **Nuevo rol**. A modal opens with two required fields: **Nombre** and **Descripcion**. On submit, the row is inserted into the `Rol` table.
+  </Step>
+  <Step title="Edit a role">
+    Click the pencil icon on an active role to update its `nombre` or `descripcion`.
+  </Step>
+  <Step title="Disable or re-enable a role">
+    Click the trash icon to set `estado = inactivo`, or the check icon to restore it to `activo`. A confirmation dialog appears before any status change.
+  </Step>
+  <Step title="Assign roles to users">
+    Role-to-user assignments are managed from the Users module via the `UsuariosRoles` junction table. Each assignment records the timestamp and an independent `estado`.
+  </Step>
+</Steps>
+
+## FAQ
+
+<AccordionGroup>
+  <Accordion title="Can a user have more than one role?">
+    Yes. The `UsuariosRoles` table supports many-to-many assignments: one user can hold multiple roles, and one role can be assigned to multiple users.
+  </Accordion>
+  <Accordion title="What happens to resource and menu access when a role is disabled?">
+    Disabling a role sets its `estado` to `inactivo` but does not delete the `RolesRecursos` or `RolesMenus` rows. Access enforcement depends on how the application reads role status at runtime.
+  </Accordion>
+  <Accordion title="Can two roles have the same name?">
+    No. The unique index `Rol_nombre_key` prevents duplicate role names.
+  </Accordion>
+</AccordionGroup>

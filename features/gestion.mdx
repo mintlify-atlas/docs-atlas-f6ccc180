@@ -1,0 +1,88 @@
+---
+title: "Academic Periods (Gestión)"
+description: "Manage the named academic periods within which courses, enrollments, and scheduling operate."
+---
+
+A **Gestión** is a named time period — for example, "Gestión 2025" — that serves as the top-level container for all driving school activity. Every course, enrollment, and timetable template belongs to exactly one Gestión. Closing a period freezes the courses it contains and prevents further modifications to their enrollments.
+
+## Schema reference
+
+<Tabs>
+  <Tab title="Schema">
+    | Field | Type | Description | Constraints |
+    | --- | --- | --- | --- |
+    | `id` | `integer` | Auto-incrementing primary key | PK, not null |
+    | `nombre` | `text` | Human-readable name, e.g. `"Gestión 2025"` | Not null |
+    | `fechaInicio` | `text` | Start date of the period (`YYYY-MM-DD`) | Not null |
+    | `fechaFin` | `text` | End date of the period (`YYYY-MM-DD`) | Not null |
+    | `estadoGestion` | `text` | Lifecycle state of the period | Enum, default `ACTIVA` |
+    | `estado` | `text` | Soft-delete/visibility flag | Enum, default `activo` |
+    | `createdAt` | `text` | Row creation timestamp | Not null, auto |
+    | `updatedAt` | `text` | Last update timestamp | Not null, auto |
+
+    ### `estadoGestion` values
+
+    | Value | Meaning |
+    | --- | --- |
+    | `ACTIVA` | The period is open; courses and enrollments can be created and modified |
+    | `CERRADA` | The period is closed; its courses and enrollments are frozen |
+
+    ### `estado` values
+
+    | Value | Meaning |
+    | --- | --- |
+    | `activo` | Record is visible and operational |
+    | `inactivo` | Record is soft-deleted and hidden from normal operations |
+    | `pendiente` | Record is awaiting review |
+  </Tab>
+  <Tab title="UI workflow">
+    <Steps>
+      <Step title="Open the Gestión list">
+        Navigate to the **Gestión** section from the sidebar. The table shows all periods with their names, start dates, end dates, and current status.
+      </Step>
+      <Step title="Create a new period">
+        Click **Nueva gestion**. In the modal that opens, fill in:
+        - **Nombre** — a descriptive name such as `Gestión 2025`
+        - **Fecha inicio** — the first day of the period
+        - **Fecha Final** — the last day of the period
+
+        Submit the form. The period is created with `estadoGestion = ACTIVA` and `estado = activo`.
+      </Step>
+      <Step title="Edit a period">
+        Click the edit (pencil) icon on any `activo` row to reopen the form with existing values pre-filled. Adjust the name or dates as needed and submit.
+      </Step>
+      <Step title="Deactivate a period">
+        Click the trash icon on an `activo` row. A confirmation dialog asks you to confirm. On confirmation, `estado` is set to `inactivo` and the row no longer appears in normal selections.
+      </Step>
+      <Step title="Reactivate a period">
+        Click the check-circle icon on an `inactivo` row to restore it to `activo`.
+      </Step>
+    </Steps>
+
+    <Warning>
+      Closing a Gestión (setting `estadoGestion = CERRADA`) is a deliberate administrative action separate from the soft-delete `estado` flag. Once a period is closed, the courses and enrollments that reference it are effectively frozen.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## Key relationships
+
+| Related entity | Field | Relationship |
+| --- | --- | --- |
+| `Curso` | `gestionId` | A course belongs to exactly one Gestión. Deleting a Gestión is restricted while courses exist. |
+| `Inscripcion` | `gestionId` | An enrollment records which period it belongs to for reporting and auditing. |
+
+<Note>
+  A Gestión does not enforce uniqueness of `estadoGestion = ACTIVA` at the database level. It is an operational convention that only one period should be active at a time. Confirm the current active period before creating new courses.
+</Note>
+
+## Related modules
+
+<CardGroup cols={2}>
+  <Card title="Courses" icon="book" href="/features/cursos">
+    Courses are created within a Gestión and inherit its lifecycle.
+  </Card>
+  <Card title="Enrollments" icon="user-plus" href="/features/inscripciones">
+    Enrollments reference the Gestión they belong to alongside the specific course.
+  </Card>
+</CardGroup>

@@ -1,0 +1,126 @@
+---
+title: "Courses"
+description: "Create and manage driving courses offered at a branch during an academic period, including pricing, hour requirements, and schedule templates."
+---
+
+A **Curso** is a driving course offered at a specific branch (`Sucursal`) within an academic period (`Gestión`). It defines the course name, base price, the minimum theoretical and practical hours a student must complete, and one or more weekly schedule templates (`HorarioPlantilla`). Students enroll into courses through the Inscripciones module.
+
+## Schema reference
+
+<Tabs>
+  <Tab title="Schema">
+    | Field | Type | Description | Constraints |
+    | --- | --- | --- | --- |
+    | `id` | `integer` | Auto-incrementing primary key | PK, not null |
+    | `nombreCurso` | `text` | Name of the course | Not null |
+    | `precioBase` | `real` | Default enrollment price | Not null |
+    | `horasTeoricasReq` | `integer` | Minimum theoretical hours required for completion | Not null, default `0` |
+    | `horasPracticasReq` | `integer` | Minimum practical hours required for completion | Not null, default `0`, min `1` in UI |
+    | `gestionId` | `integer` | FK → `Gestion.id` | Not null |
+    | `sucursalId` | `integer` | FK → `Sucursal.id` | Not null |
+    | `estado` | `text` | Lifecycle state of the course | Enum, default `activo` |
+    | `createdAt` | `text` | Row creation timestamp | Not null, auto |
+    | `updatedAt` | `text` | Last update timestamp | Not null, auto |
+
+    ### `estado` values
+
+    | Value | Meaning |
+    | --- | --- |
+    | `activo` | Course is configured and ready to accept enrollments |
+    | `programado` | Course is scheduled but not yet started |
+    | `en curso` | Course is actively running; enrollments are locked for editing |
+    | `finalizado` | Course has ended; all sessions have been completed |
+    | `inactivo` | Course is soft-deleted and excluded from dropdowns |
+  </Tab>
+  <Tab title="UI workflow">
+    <Steps>
+      <Step title="Open the Cursos list">
+        Navigate to the **Cursos** section. The table displays each course with its name, base price, associated Gestión, branch, schedule templates, and current status.
+      </Step>
+      <Step title="Create a course">
+        Click **Nuevo curso**. In the modal, fill in:
+        - **Nombre** — the course name
+        - **Precio inicial** — the base enrollment price
+        - **Gestion** — select the active academic period
+        - **Sucursal** — select the branch where the course runs
+        - **Horas teoricas** — minimum theoretical hours students must attend
+        - **Horas Practicas** — minimum practical hours students must complete
+
+        Then configure at least one schedule template in the **Horario** section:
+        - **Día** — day of the week
+        - **Tipo** — `TEORICO` or `PRACTICO`
+        - **Hora inicio** / **Hora fin** — session start and end time
+
+        Add multiple schedule rows by clicking **Nuevo horario**. Remove extras with the trash icon.
+      </Step>
+      <Step title="Start a course">
+        Click the play icon on an `activo` course to transition it to `en curso`. This signals that classes have begun.
+      </Step>
+      <Step title="Finalize a course">
+        Click the check-check icon on an `en curso` course to transition it to `finalizado`.
+      </Step>
+      <Step title="Edit a course">
+        Click the pencil icon on an `activo` course to edit its metadata and schedule templates. Only `activo` courses can be edited.
+      </Step>
+      <Step title="Deactivate / reactivate">
+        Use the trash icon (deactivate) or check-circle icon (reactivate) to toggle the `estado` between `activo` and `inactivo`.
+      </Step>
+    </Steps>
+  </Tab>
+</Tabs>
+
+## Pricing and hour requirements
+
+`precioBase` is the default price shown in the enrollment form. When an admin creates an enrollment (`Inscripcion`), they can override this value using the `precioPactado` field, which records the agreed price for that specific student.
+
+`horasTeoricasReq` and `horasPracticasReq` define the completion thresholds. Attendance tracking in `AsistenciaGeneral` counts sessions per student; when both thresholds are met, the student is eligible to be marked as approved.
+
+<Tip>
+  Set `horasPracticasReq` to at least `1`. The UI enforces a minimum of 1 for practical hours, ensuring every course has a practical component.
+</Tip>
+
+## Schedule templates (HorarioPlantilla)
+
+Each schedule template row linked to a course describes a recurring weekly slot:
+
+| Field | Description |
+| --- | --- |
+| `diaSemana` | Day of the week (`LUNES` … `DOMINGO`) |
+| `tipo` | Session type: `TEORICO` (requires an Aula and optionally an instructor) or `PRACTICO` |
+| `horaInicio` | Start time in `HH:MM` format |
+| `horaFin` | End time in `HH:MM` format |
+| `instructorId` | Optional instructor assigned to this slot |
+| `aulaId` | Optional classroom (required for theoretical sessions) |
+
+Enrollments reference a specific `HorarioPlantilla` via `horarioPlantillaId`, fixing the student's schedule at the time of enrollment.
+
+<Warning>
+  Deleting a course cascades to all its `HorarioPlantilla` records. Courses that have active enrollments cannot be deleted (restricted by FK on `Inscripcion.cursoId`).
+</Warning>
+
+## Key relationships
+
+| Related entity | Field | Relationship |
+| --- | --- | --- |
+| `Gestion` | `gestionId` | Each course belongs to one period. Restricted delete. |
+| `Sucursal` | `sucursalId` | Each course runs at one branch. Restricted delete. |
+| `HorarioPlantilla` | `cursoId` | A course owns its schedule templates (cascade delete). |
+| `Inscripcion` | `cursoId` | Students enroll into a course. Restricted delete while enrollments exist. |
+| `ClaseTeorica` | `cursoId` | Theoretical class sessions are generated from this course's templates. |
+
+## Related modules
+
+<CardGroup cols={2}>
+  <Card title="Academic Periods" icon="calendar" href="/features/gestion">
+    A Gestión must exist before you can create a course.
+  </Card>
+  <Card title="Branches" icon="building" href="/features/sucursales">
+    A Sucursal must exist before you can create a course.
+  </Card>
+  <Card title="Instructors" icon="user-tie" href="/features/instructores">
+    Instructors can be assigned to schedule templates.
+  </Card>
+  <Card title="Enrollments" icon="user-plus" href="/features/inscripciones">
+    Students enroll into a course and are assigned a schedule template.
+  </Card>
+</CardGroup>

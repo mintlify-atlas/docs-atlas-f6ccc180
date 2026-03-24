@@ -1,0 +1,116 @@
+---
+title: "Instructors"
+description: "Register and manage driving instructors, including their license numbers, availability, and assignment to course schedule templates and practical sessions."
+---
+
+An **Instructor** record links a `Persona` (the individual's personal details) to a driving license number and an availability flag. Instructors can be assigned to theoretical schedule templates (`HorarioPlantilla`) and to individual practical class sessions (`ClasePractica`). The `disponibilidadActiva` flag controls whether an instructor appears in scheduling dropdowns.
+
+## Schema reference
+
+<Tabs>
+  <Tab title="Schema">
+    ### Instructor table
+
+    | Field | Type | Description | Constraints |
+    | --- | --- | --- | --- |
+    | `id` | `integer` | Auto-incrementing primary key | PK, not null |
+    | `personaId` | `integer` | FK → `Persona.id` | Not null, unique |
+    | `nroLicencia` | `text` | Driving instructor license number | Not null, unique |
+    | `disponibilidadActiva` | `boolean` | Whether the instructor is available for scheduling | Not null, default `true` |
+    | `estado` | `text` | Soft-delete/visibility flag | Enum, default `activo` |
+    | `createdAt` | `text` | Row creation timestamp | Not null, auto |
+    | `updatedAt` | `text` | Last update timestamp | Not null, auto |
+
+    ### Persona fields surfaced in the instructor list
+
+    The following fields come from the linked `Persona` record and are displayed in the instructor table:
+
+    | Field | Type | Description |
+    | --- | --- | --- |
+    | `nombres` | `text` | First name(s) |
+    | `primerApellido` | `text` | First surname |
+    | `segundoApellido` | `text` | Second surname (optional) |
+    | `nroDocumento` | `integer` | Identity document number |
+    | `tipoDocumento` | `text` | `CEDULA`, `PASAPORTE`, or `EXTRANJERO` |
+    | `email` | `text` | Email address (unique across all Personas) |
+    | `nroCelular` | `integer` | Mobile phone number |
+    | `sexo` | `text` | `MASCULINO`, `FEMENINO`, or `OTRO` |
+    | `fechaNacimiento` | `text` | Date of birth (`YYYY-MM-DD`) |
+    | `direccion` | `text` | Home address (optional) |
+
+    ### `estado` values
+
+    | Value | Meaning |
+    | --- | --- |
+    | `activo` | Instructor record is active and visible |
+    | `inactivo` | Instructor is soft-deleted and excluded from scheduling dropdowns |
+    | `pendiente` | Record is awaiting approval |
+  </Tab>
+  <Tab title="UI workflow">
+    <Steps>
+      <Step title="Open the Instructores list">
+        Navigate to the **Instructores** section. The table displays each instructor's license number, full name, availability, and status.
+      </Step>
+      <Step title="Create an instructor">
+        Click **Nueva gestion** (the current button label). In the modal, provide all required personal details plus the instructor-specific fields:
+        - **Nombres**, **Primer apellido**, **Segundo apellido** (optional)
+        - **Fecha de nacimiento**
+        - **Correo** (email)
+        - **Nro documento** and **Tipo documento**
+        - **Nro. Celular**
+        - **Sexo**
+        - **Direccion** (optional)
+        - **Nro. Licencia** — the unique driving instructor license number
+
+        A `Persona` record is created first, then linked to the new `Instructor` row.
+      </Step>
+      <Step title="Edit an instructor">
+        Click the pencil icon on an `activo` row. The form pre-fills all personal and instructor fields. Update as needed and submit.
+      </Step>
+      <Step title="Toggle availability">
+        `disponibilidadActiva` can be updated through the edit form. Set it to `false` to remove the instructor from scheduling dropdowns without deactivating their record.
+      </Step>
+      <Step title="Deactivate / reactivate">
+        Click the trash icon (deactivate) or check-circle icon (reactivate) to toggle `estado` between `activo` and `inactivo`.
+      </Step>
+    </Steps>
+
+    <Info>
+      The instructor list column **disponibilidad** shows `disponible` when `disponibilidadActiva = true` and `no disponible` when `false`.
+    </Info>
+  </Tab>
+</Tabs>
+
+## Availability vs. status
+
+There are two independent flags that control an instructor's accessibility:
+
+| Flag | Effect |
+| --- | --- |
+| `disponibilidadActiva = true` | Instructor appears in scheduling dropdowns for `HorarioPlantilla` and `ClasePractica` |
+| `disponibilidadActiva = false` | Instructor is hidden from scheduling but their record and historical assignments remain intact |
+| `estado = activo` | Record is visible throughout the app |
+| `estado = inactivo` | Record is soft-deleted; instructor is excluded from all views and operations |
+
+<Warning>
+  Deleting a Persona record while an Instructor record references it is restricted. Deactivate the Instructor first, then manage the Persona if needed.
+</Warning>
+
+## Key relationships
+
+| Related entity | Field | Relationship |
+| --- | --- | --- |
+| `Persona` | `personaId` | One-to-one link to personal details. Restricted delete on the Persona side. |
+| `HorarioPlantilla` | `instructorId` | Optional assignment to a weekly theoretical or practical slot. Set null on instructor delete. |
+| `ClasePractica` | `instructorId` | Optional assignment to a specific practical session. Restricted delete while active sessions exist. |
+
+## Related modules
+
+<CardGroup cols={2}>
+  <Card title="Courses" icon="book" href="/features/cursos">
+    Instructors are assigned to a course's schedule templates.
+  </Card>
+  <Card title="Vehicles" icon="car" href="/features/vehiculos">
+    Practical sessions pair an instructor with a vehicle.
+  </Card>
+</CardGroup>

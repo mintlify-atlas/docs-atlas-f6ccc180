@@ -1,0 +1,111 @@
+{
+  "projectType": "saas",
+  "projectName": "PCTauri — Driving School Manager",
+  "projectDescription": "A desktop application built with Tauri, React, and TypeScript for managing a driving school — covering students, instructors, courses, enrollments, scheduling, attendance, and payments.",
+  "theme": "mint",
+  "primaryColor": "#218ecc",
+  "lightColor": "#ebf7f8",
+  "darkColor": "#7c98b0",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Overview",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/data-model",
+              "concepts/auth-and-roles",
+              "concepts/permissions"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Features",
+        "groups": [
+          {
+            "group": "Administration",
+            "pages": [
+              "features/usuarios",
+              "features/roles",
+              "features/permisos",
+              "features/recursos",
+              "features/menus"
+            ]
+          },
+          {
+            "group": "Operations",
+            "pages": [
+              "features/gestion",
+              "features/sucursales",
+              "features/cursos",
+              "features/instructores",
+              "features/vehiculos"
+            ]
+          },
+          {
+            "group": "Student Lifecycle",
+            "pages": [
+              "features/inscripciones",
+              "features/asistencia",
+              "features/pagos"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Database Schema",
+            "pages": [
+              "reference/schema-overview",
+              "reference/schema-personas",
+              "reference/schema-cursos",
+              "reference/schema-inscripciones",
+              "reference/schema-asistencia"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "reference/tauri-config",
+              "reference/drizzle-config",
+              "reference/environment"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Role-based access control (RBAC) with granular permissions per resource",
+    "Student enrollment and course management across multiple branches (sucursales)",
+    "Instructor and vehicle resource tracking with availability status",
+    "Theoretical and practical class scheduling with template-based timetables",
+    "Attendance tracking (AsistenciaGeneral) covering both theory and driving sessions",
+    "Payment recording per enrollment with multiple payment methods",
+    "Dark/light theme toggle with system preference detection",
+    "Custom frameless Tauri window with custom titlebar",
+    "Persistent auth state via Zustand with local storage",
+    "SQLite database via Tauri SQL plugin + Drizzle ORM"
+  ],
+  "publicApiSurface": [
+    "useAuthStore — Zustand store for authentication state (setAuth, logout)",
+    "Drizzle schema tables: Persona, Usuario, Rol, Permiso, Recurso, Menu, Gestion, Sucursal, Curso, Estudiante, Instructor, Vehiculo, Aula, Inscripcion, Pago, HorarioPlantilla, ClaseTeorica, ClasePractica, AsistenciaGeneral",
+    "Tauri command: greet(name: string) -> string",
+    "Routes: /login, /admin, /admin/usuarios, /admin/roles, /admin/menus, /admin/permisos, /admin/recursos, /admin/gestion, /admin/sucursales, /admin/vehiculos, /admin/instructores, /admin/cursos, /admin/inscripciones, /admin/asistencia",
+    "RolesRecursos — bitfield-based permission mapping between roles and resources",
+    "RolesMenus — mapping between roles and visible navigation menus",
+    "UsuariosRoles — many-to-many user-role assignments"
+  ]
+}

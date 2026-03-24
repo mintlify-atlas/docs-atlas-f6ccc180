@@ -1,0 +1,78 @@
+---
+title: "Branches (Sucursales)"
+description: "Manage the physical branch locations where courses are taught and classrooms are hosted."
+---
+
+A **Sucursal** represents a physical location of the driving school — an address where theoretical classes take place and where classrooms (Aulas) are registered. Courses are tied to a branch so that scheduling, classroom allocation, and reporting can be segmented by location.
+
+## Schema reference
+
+<Tabs>
+  <Tab title="Schema">
+    | Field | Type | Description | Constraints |
+    | --- | --- | --- | --- |
+    | `id` | `integer` | Auto-incrementing primary key | PK, not null |
+    | `nombre` | `text` | Display name of the branch | Not null |
+    | `direccion` | `text` | Physical street address | Not null |
+    | `estado` | `text` | Soft-delete/visibility flag | Enum, default `activo` |
+    | `createdAt` | `text` | Row creation timestamp | Not null, auto |
+    | `updatedAt` | `text` | Last update timestamp | Not null, auto |
+
+    ### `estado` values
+
+    | Value | Meaning |
+    | --- | --- |
+    | `activo` | Branch is visible and available for course and classroom assignment |
+    | `inactivo` | Branch is soft-deleted and excluded from dropdowns and reporting |
+    | `pendiente` | Branch is awaiting approval |
+  </Tab>
+  <Tab title="UI workflow">
+    <Steps>
+      <Step title="Open the Sucursales list">
+        Navigate to the **Sucursales** section. The table displays each branch's name, address, and status.
+      </Step>
+      <Step title="Create a branch">
+        Click **Nueva gestion** (the button label in the current UI). In the modal, provide:
+        - **Nombre** — the branch name, e.g. `Sede Central`
+        - **Direccion** — the full street address
+
+        Submit to create the branch as `activo`.
+      </Step>
+      <Step title="Edit a branch">
+        Click the pencil icon on any `activo` row. Update the name or address and submit.
+      </Step>
+      <Step title="Deactivate a branch">
+        Click the trash icon and confirm the dialog. The branch's `estado` becomes `inactivo`.
+      </Step>
+      <Step title="Reactivate a branch">
+        Click the check-circle icon on an `inactivo` row to restore it to `activo`.
+      </Step>
+    </Steps>
+
+    <Warning>
+      Deactivating a branch does not cascade to its associated courses or classrooms. Courses and Aulas that reference the branch retain their data but the branch will no longer appear in new-course dropdowns.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## Key relationships
+
+| Related entity | Field | Relationship |
+| --- | --- | --- |
+| `Curso` | `sucursalId` | Each course is assigned to one branch. Deleting a branch is restricted while courses reference it. |
+| `Aula` | `sucursalId` | Classrooms belong to a branch and are used when scheduling theoretical sessions (`ClaseTeorica`). Deleting a branch is restricted while Aulas reference it. |
+
+<Info>
+  To assign a classroom to a branch, manage Aulas directly in the database or through the Aulas management interface. The Sucursales page manages branch metadata only.
+</Info>
+
+## Related modules
+
+<CardGroup cols={2}>
+  <Card title="Courses" icon="book" href="/features/cursos">
+    Every course is created under a specific branch.
+  </Card>
+  <Card title="Academic Periods" icon="calendar" href="/features/gestion">
+    Periods and branches are both required to create a course.
+  </Card>
+</CardGroup>

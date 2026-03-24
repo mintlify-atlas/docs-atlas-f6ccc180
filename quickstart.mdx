@@ -1,80 +1,126 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get PCTauri running on your Windows machine in minutes."
 ---
 
-## Get started in three steps
+This guide takes you from zero to a running PCTauri desktop app, ready for local development.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+Before you begin, install the following tools:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+| Tool | Purpose | Notes |
+|---|---|---|
+| [Node.js LTS](https://nodejs.org) | JavaScript runtime | v18 or later |
+| [pnpm](https://pnpm.io) | Package manager | `npm install -g pnpm` |
+| [Rust (stable)](https://rustup.rs) | Tauri backend compiler | Install via rustup |
+| [VS Code](https://code.visualstudio.com) | Recommended editor | Optional but recommended |
+| [Tauri VS Code extension](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) | Tauri IDE support | Optional |
+| [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer) | Rust IDE support | Optional |
 
-### Step 2: Deploy your changes
+<Note>
+PCTauri currently targets Windows. The database path is resolved from `%APPDATA%`, which is Windows-specific. See [Environment & Build](/reference/environment) for cross-platform notes.
+</Note>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+## Setup
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/HazielV/pctauri.git
+    cd pctauri
+    ```
+  </Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Install dependencies">
+    ```bash
+    pnpm install
+    ```
 
-### Step 3: Go live
+    This installs all JavaScript and TypeScript dependencies listed in `package.json`, including React, Tauri API bindings, Drizzle ORM, and Tailwind CSS.
+  </Step>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+  <Step title="Set up the database">
+    Drizzle Kit generates and applies the SQLite schema. The database file will be created at `%APPDATA%\com.autov1.app\proyecto4.db`.
+
+    <CodeGroup>
+      ```bash Generate migrations
+      pnpm drizzle-kit generate
+      ```
+
+      ```bash Apply migrations
+      pnpm drizzle-kit migrate
+      ```
+
+      ```bash Generate + push (dev shortcut)
+      pnpm drizzle-kit push
+      ```
+    </CodeGroup>
+
+    <Tip>
+      Use `pnpm drizzle-kit studio` to open a browser-based GUI for inspecting the database while developing.
+    </Tip>
+  </Step>
+
+  <Step title="Start the development server">
+    Run the full Tauri desktop app in development mode:
+
+    ```bash
+    pnpm tauri dev
+    ```
+
+    This command runs `vite` (frontend dev server on port 1420) and the Tauri shell simultaneously. Hot-module replacement is active for the React frontend. Rust changes trigger a recompile.
+  </Step>
+
+  <Step title="Seed the database and log in">
+    Run the seed script to create the initial admin user and base permissions:
+
+    ```bash
+    pnpm tsx src/db/seed.ts
+    ```
+
+    The seed creates:
+    - A `Persona` and `Usuario` with username **`admin`** and password **`admin123`**
+    - Four base permissions: `LEER` (1), `CREAR` (2), `EDITAR` (4), `ELIMINAR` (8)
+    - One `ADMIN` role with full access (`permisos = 15`) to the seeded resources
+
+    Open the app, go to the login screen (`/login`), and sign in with `admin` / `admin123`.
+
+    After login, you are redirected to `/admin/usuarios` — the main dashboard area. All subsequent routes require an active session stored in the Zustand `authStore`.
+
+    <Warning>
+    The current login implementation does **not** verify the password. Any password will be accepted as long as the username exists. Do not deploy this application in production without adding password verification.
+    </Warning>
+  </Step>
+</Steps>
+
+## Production build
+
+To bundle the application as a native Windows executable:
+
+```bash
+pnpm tauri build
+```
+
+This runs `tsc && vite build` for the frontend, then compiles the Rust backend and packages the result using the Tauri bundler. Output artifacts appear in `src-tauri/target/release/bundle/`.
+
+<Info>
+The `bundle.targets` field in `tauri.conf.json` is set to `"all"`, which produces `.msi`, `.exe`, and NSIS installers depending on the platform.
+</Info>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Architecture" icon="layer-group" href="/architecture">
+    Understand how the Tauri shell, React frontend, and SQLite database fit together.
+  </Card>
+  <Card title="Data Model" icon="database" href="/concepts/data-model">
+    Explore the full database schema and entity relationships.
+  </Card>
+  <Card title="Users & Roles" icon="users" href="/features/usuarios">
+    Set up user accounts and role-based access control.
+  </Card>
+  <Card title="Configuration" icon="gear" href="/reference/tauri-config">
+    Review Tauri and Drizzle configuration options.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
